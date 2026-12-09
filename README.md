@@ -67,9 +67,37 @@ The full design is in [doc/test-software-outline.md](doc/test-software-outline.m
 
 The Go packages are `can/` (SocketCAN), `record/` (frames to Logb), `stream/`
 (fanning out a Logb stream to many consumers), `psu/` and `scope/`
-(instrument drivers and simulators). The browser UI is in `web/`. It is written
-in TypeScript, and its built output in `web/dist/` is committed and embedded in
-`ktestd`.
+(instrument drivers and simulators), and `access/` and `panel/` (see below). The
+browser UI is in `web/`. It is written in TypeScript, and its built output in
+`web/dist/` is committed and embedded in `ktestd`.
+
+### Building another rack on ktest
+
+`ktestd` is not the only program that serves this rack. [krackd](https://github.com/trukeio/rack),
+a rack of Docker services, uses the same access control, panel format and browser UI. It does so
+through two packages and the UI's sources:
+
+- **`access/`** handles who may do what over HTTPS:
+  - Named tokens with a `view` or `operate` role, read from a tokens file. The file holds one
+    `name role sha256` line per token, made with `PrintNewToken`.
+  - The `Authenticated` middleware, which puts the caller (`CallerOf`) on each request.
+  - `Local`, for a listener that needs no token.
+  - JSON errors in the form `{"error", "seq"}`.
+  - The TLS certificate (`LoadOrMakeCert`): the operator's own, or a self-signed one kept in the
+    program's state directory, with its sha256 and pin for the log.
+- **`panel/`** checks a rack's panel JSON (`Check`) and writes it atomically (`ReplaceFile`):
+  - Groups, widgets and their placement.
+  - Faceplate groups (`style: "faceplate"`, with an icon, subtitle, status channel and info lines).
+  - Every widget type the UI draws.
+
+  What a program allows a widget to set is given as `Rules`. ktestd's rules name its
+  instruments' settable channels and waveforms. The zero `Rules` makes a read-only panel, which
+  is what krackd uses.
+- **`web/src`** is used from source by another program's own Vite build, through an alias. It
+  provides the store, stream worker, rack (`rack.ts`) and editor. `Rack` takes a row height and a
+  `decorate` hook for adding a program's own controls to a box. `services.ts` has the widgets
+  for services: `tile` (a value and its sparkline), `bar`, `ring` and `lamps`, and the faceplate
+  header.
 
 ## Getting started
 
