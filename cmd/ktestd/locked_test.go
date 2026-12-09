@@ -252,7 +252,7 @@ func (b *procBench) start(t *testing.T, file, test string) *httptest.ResponseRec
 	t.Helper()
 	body, _ := json.Marshal(runBody{File: file, Test: test})
 	r := withCaller(httptest.NewRequest("POST", "/procedures/run", bytes.NewReader(body)),
-		caller{role: roleOperate, via: record.ViaUnix})
+		caller{Role: roleOperate, Via: record.ViaUnix})
 	w := httptest.NewRecorder()
 	b.p.start(w, r)
 	for deadline := time.Now().Add(5 * time.Second); ; {

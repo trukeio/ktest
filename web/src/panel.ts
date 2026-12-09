@@ -1,6 +1,6 @@
 // A panel is data (§10.1): widgets on a grid, bound to channels by name. This
-// is its shape as ktestd serves and checks it (cmd/ktestd/panel.go), and the
-// file a save writes back.
+// is its shape as a rack serves and checks it (package panel), and the file a
+// save writes back.
 //
 // A panel is either one grid of widgets or a stack of boxes, one to an
 // instrument, each its own grid. Widget coordinates belong to the grid they
@@ -17,7 +17,11 @@ export type WidgetType =
   | "knob"
   | "slider"
   | "button"
-  | "enum";
+  | "enum"
+  | "tile"
+  | "bar"
+  | "ring"
+  | "lamps";
 
 /** One choice an enum offers: the value it sets, and what it is called. */
 export interface Option {
@@ -32,7 +36,7 @@ export interface WidgetSpec {
   channels?: string[];
   window?: number;
   step?: number;
-  /** gauge, knob and slider: the ends of the scale. Both unsaid means 0 to 100. */
+  /** gauge, knob, slider, ring and bar: the ends of the scale. Both unsaid means 0 to 100. */
   min?: number;
   max?: number;
   /** enum: the values it offers. */
@@ -43,11 +47,28 @@ export interface WidgetSpec {
   h: number;
 }
 
-/** A group is one instrument's box: its own grid, of the panel's width unless it says otherwise. */
+/** One labelled value on a faceplate's strip, such as its version. */
+export interface Info {
+  label: string;
+  channel: string;
+}
+
+/**
+ * A group is one instrument's box: its own grid, of the panel's width unless it
+ * says otherwise. A faceplate is a box drawn as a rack unit: a strip on the
+ * left with an icon, the label, a subtitle, a status and a few labelled values,
+ * and the grid beside it.
+ */
 export interface Group {
   instrument?: string;
   label?: string;
   columns?: number;
+  style?: "faceplate";
+  icon?: string;
+  subtitle?: string;
+  /** A channel whose text is the state shown, with a dot: running, healthy, exited… */
+  status?: string;
+  info?: Info[];
   widgets: WidgetSpec[];
 }
 
@@ -77,6 +98,10 @@ export const TYPES: WidgetType[] = [
   "toggle",
   "button",
   "lamp",
+  "tile",
+  "bar",
+  "ring",
+  "lamps",
 ];
 
 /** The size a new widget starts at, in grid cells. */
@@ -92,6 +117,10 @@ export const SIZE: Record<WidgetType, { w: number; h: number }> = {
   slider: { w: 4, h: 2 },
   button: { w: 2, h: 2 },
   enum: { w: 3, h: 2 },
+  tile: { w: 3, h: 2 },
+  bar: { w: 3, h: 2 },
+  ring: { w: 2, h: 2 },
+  lamps: { w: 2, h: 2 },
 };
 
 /** The ends of a scale, as it is drawn: both unsaid means 0 to 100. */
@@ -142,7 +171,21 @@ export function switches(t: WidgetType): boolean {
 
 /** scaled says whether a widget draws its channel between two ends, and so has them. */
 export function scaled(t: WidgetType): boolean {
-  return t === "gauge" || t === "knob" || t === "slider";
+  return t === "gauge" || t === "knob" || t === "slider" || t === "ring" || t === "bar";
+}
+
+/** windowed says whether a widget draws a moving window of its channel's past. */
+export function windowed(t: WidgetType): boolean {
+  return t === "plot" || t === "tile";
+}
+
+/**
+ * listed says whether a widget is bound to a list of channels rather than one:
+ * a plot and a row of lamps always are, and a bar is when it fills to a second
+ * channel, its total, rather than to a fixed scale.
+ */
+export function listed(w: { type: WidgetType; channels?: string[] }): boolean {
+  return w.type === "plot" || w.type === "lamps" || (w.type === "bar" && (w.channels?.length ?? 0) > 0);
 }
 
 /** stepped says whether a widget's value moves in steps a person picks. */
@@ -192,9 +235,11 @@ export function instrumentsOf(p?: Panel): string[] {
   return [...new Set(names.filter((n) => n !== ""))].sort();
 }
 
-/** plottedOf is every channel a panel's plots draw, whose every sample the page keeps. */
+/** plottedOf is every channel a panel's plots and tiles draw, whose every sample the page keeps. */
 export function plottedOf(p?: Panel): string[] {
-  return groupsOf(p).flatMap((g) => g.widgets.flatMap((w) => (w.type === "plot" ? (w.channels ?? []) : [])));
+  return groupsOf(p).flatMap((g) =>
+    g.widgets.flatMap((w) => (w.type === "plot" ? (w.channels ?? []) : w.type === "tile" && w.channel ? [w.channel] : [])),
+  );
 }
 
 /** A problem is something ktestd would refuse, and where it is; -1 for the panel's own. */
@@ -224,9 +269,16 @@ export function problems(p: Panel): Problem[] {
       const say = (text: string) => out.push({ group: gi, widget: i, text });
       switch (w.type) {
         case "plot":
-          if (!w.channels?.length) say("a plot needs a channel to draw");
+        case "lamps":
+          if (!w.channels?.length) say(`a ${w.type === "plot" ? "plot" : "row of lamps"} needs a channel`);
           else if (w.channels.includes("")) say("one of its channels is empty");
-          if ((w.window ?? 0) < 0) say("a window cannot be negative");
+          break;
+        case "bar":
+          if (listed(w)) {
+            if (w.channels!.length !== 2) say("a bar of channels is a value and its total, two of them");
+            else if (w.channels!.includes("")) say("one of its channels is empty");
+            if ((w.min ?? 0) !== 0 || (w.max ?? 0) !== 0) say("a bar of a value and its total has no scale");
+          } else if (!w.channel) say("a bar needs a channel");
           break;
         case "scope":
           if (!accepts(w.type, w.channel ?? "")) say("a scope draws a scope channel, such as scope1.ch1");
@@ -265,10 +317,12 @@ export function problems(p: Panel): Problem[] {
         if (!scaled(w.type)) say("only a gauge, a knob or a slider has a scale");
         else if (!((w.max ?? 0) > (w.min ?? 0))) say(`a scale from ${w.min ?? 0} to ${w.max ?? 0}`);
       }
+      if ((w.window ?? 0) < 0) say("a window cannot be negative");
+      if ((w.window ?? 0) !== 0 && !windowed(w.type)) say("only a plot or a tile has a window");
       if ((w.options ?? []).length > 0 && w.type !== "enum") say("only an enum has options");
       if ((w.step ?? 0) !== 0 && !stepped(w.type)) say("only a setpoint, a knob or a slider has a step");
       // A box that names an instrument and holds another's widget is a
-      // contradiction inside the file, which the daemon refuses too.
+      // contradiction inside the file, which the rack refuses too.
       if (g.instrument) {
         for (const c of [w.channel ?? "", ...(w.channels ?? [])]) {
           if (c && instrumentOf(c) !== g.instrument) say(`${c} is not ${g.instrument}'s`);
@@ -296,7 +350,7 @@ export function format(p: Panel): string {
   if (p.title) parts.push(`  "title": ${JSON.stringify(p.title)}`);
   if (p.columns && p.columns !== 12) parts.push(`  "columns": ${p.columns}`);
   const gs = groupsOf(p);
-  if (gs.length === 1 && !gs[0].instrument && !gs[0].label && !gs[0].columns) {
+  if (gs.length === 1 && !gs[0].instrument && !gs[0].label && !gs[0].columns && !gs[0].style) {
     parts.push(widgetList(gs[0].widgets, 2));
   } else {
     const boxes = gs.map((g) => {
@@ -304,6 +358,11 @@ export function format(p: Panel): string {
       if (g.instrument) inner.push(`      "instrument": ${JSON.stringify(g.instrument)}`);
       if (g.label) inner.push(`      "label": ${JSON.stringify(g.label)}`);
       if (g.columns) inner.push(`      "columns": ${g.columns}`);
+      if (g.style) inner.push(`      "style": ${JSON.stringify(g.style)}`);
+      if (g.icon) inner.push(`      "icon": ${JSON.stringify(g.icon)}`);
+      if (g.subtitle) inner.push(`      "subtitle": ${JSON.stringify(g.subtitle)}`);
+      if (g.status) inner.push(`      "status": ${JSON.stringify(g.status)}`);
+      if (g.info?.length) inner.push(`      "info": ${JSON.stringify(g.info)}`);
       inner.push(widgetList(g.widgets, 6));
       return `    {\n${inner.join(",\n")}\n    }`;
     });
@@ -320,10 +379,10 @@ function widgetList(ws: WidgetSpec[], pad: number): string {
 
 function line(w: WidgetSpec): string {
   const o: [string, unknown][] = [["type", w.type]];
-  if (w.type === "plot") o.push(["channels", w.channels ?? []]);
+  if (listed(w)) o.push(["channels", w.channels ?? []]);
   else o.push(["channel", w.channel ?? ""]);
   if (w.label) o.push(["label", w.label]);
-  if (w.type === "plot" && w.window) o.push(["window", w.window]);
+  if (windowed(w.type) && w.window) o.push(["window", w.window]);
   if (w.type === "enum") o.push(["options", w.options ?? []]);
   if (stepped(w.type) && w.step) o.push(["step", w.step]);
   if (scaled(w.type) && w.min) o.push(["min", w.min]);

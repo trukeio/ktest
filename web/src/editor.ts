@@ -12,10 +12,12 @@ import {
   columnsOf,
   columnsOfGroup,
   groupsOf,
+  listed,
   problems,
   scaleOf,
   scaled,
   stepped,
+  windowed,
   type Group,
   type Panel,
   type Pick,
@@ -79,6 +81,13 @@ export class EditorElement extends LitElement {
   /** target is the box being added to. */
   private get target(): number {
     return this.selected ? this.selected.g : this.group;
+  }
+
+  /** known is whether the stream carries name: an instrument with a control stream, or any unit with channels. */
+  private known(name: string): boolean {
+    if (this.store.instruments.has(name)) return true;
+    for (const c of this.store.channels.keys()) if (c.startsWith(name + ".")) return true;
+    return false;
   }
 
   render() {
@@ -210,7 +219,7 @@ export class EditorElement extends LitElement {
             this.app.changed();
           }}
       /></label>
-      ${g.instrument && !this.store.instruments.has(g.instrument)
+      ${g.instrument && !this.known(g.instrument)
         ? html`<p class="warn">${g.instrument} is not in the stream yet</p>`
         : nothing}
       <label
@@ -264,7 +273,7 @@ export class EditorElement extends LitElement {
             this.app.changed();
           }}
       /></label>
-      ${w.type === "plot"
+      ${listed(w)
         ? html`<label>Channels</label>
             ${(w.channels ?? []).map(
               (c, k) =>
@@ -299,19 +308,7 @@ export class EditorElement extends LitElement {
                 (e.target as HTMLInputElement).value = "";
                 this.app.changed();
               }}
-            />
-            <label
-              >Window, seconds
-              <input
-                type="number"
-                min="0"
-                step="any"
-                .value=${String(w.window ?? 10)}
-                @change=${(e: Event) => {
-                  w.window = Number(val(e)) || undefined;
-                  this.app.changed();
-                }}
-            /></label>`
+            />`
         : html`<label
               >Channel
               <input
@@ -324,6 +321,20 @@ export class EditorElement extends LitElement {
                 }}
             /></label>
             ${unknown(w.channel ?? "")}`}
+      ${windowed(w.type)
+        ? html`<label
+            >Window, seconds
+            <input
+              type="number"
+              min="0"
+              step="any"
+              .value=${String(w.window ?? (w.type === "tile" ? 60 : 10))}
+              @change=${(e: Event) => {
+                w.window = Number(val(e)) || undefined;
+                this.app.changed();
+              }}
+          /></label>`
+        : nothing}
       ${stepped(w.type)
         ? html`<label
             >Step
@@ -427,7 +438,7 @@ export class EditorElement extends LitElement {
     const mine = g.instrument ? names.filter((c) => c.startsWith(`${g.instrument}.`)) : names;
     const first = [...mine, ...names].find((c) => accepts(t, c)) ?? "";
     const w: WidgetSpec = { type: t, x: 0, y, w: Math.min(SIZE[t].w, columnsOfGroup(this.draft, g)), h: SIZE[t].h };
-    if (t === "plot") w.channels = first ? [first] : [];
+    if (t === "plot" || t === "lamps") w.channels = first ? [first] : [];
     else w.channel = first;
     g.widgets.push(w);
     this.app.changed({ g: gi, i: g.widgets.length - 1 });

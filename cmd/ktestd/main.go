@@ -230,6 +230,7 @@ import (
 	"github.com/trukeio/logb/dbc"
 	"golang.org/x/sys/unix"
 
+	"github.com/trukeio/ktest/access"
 	"github.com/trukeio/ktest/can"
 	"github.com/trukeio/ktest/channel"
 	"github.com/trukeio/ktest/contract"
@@ -265,7 +266,7 @@ func main() {
 		tokensPath = flag.String("tokens", "", "-https: file of names the daemon admits, one \"name role sha256\" per line")
 		tlsCert    = flag.String("tls-cert", "", "-https: certificate file; without one a self-signed certificate is made and kept")
 		tlsKey     = flag.String("tls-key", "", "-https: the key for -tls-cert")
-		stateDir   = flag.String("state", defaultStateDir(), "where the daemon keeps what it makes, such as its certificate")
+		stateDir   = flag.String("state", access.DefaultStateDir("ktestd"), "where the daemon keeps what it makes, such as its certificate")
 		newToken   = flag.String("new-token", "", "make a token for name:role (view or operate): the token to stderr, "+
 			"the line that admits it to stdout; then exit")
 		procDir  = flag.String("procedures", "", "a directory of procedures, Robot syntax, that clients may ask the daemon to run")
@@ -298,7 +299,7 @@ func main() {
 	flag.Usage = usage
 	flag.Parse()
 	if *newToken != "" {
-		if err := printNewToken(os.Stdout, os.Stderr, *newToken); err != nil {
+		if err := access.PrintNewToken(os.Stdout, os.Stderr, "ktestd", *newToken); err != nil {
 			fatalf("%v", err)
 		}
 		return
@@ -576,24 +577,24 @@ func main() {
 	// and written into the recording: which certificate the daemon presented,
 	// and which names could act, with their roles — never their hashes.
 	var tlsCfg *tls.Config
-	var tokens *tokenSet
+	var tokens *access.Tokens
 	if *httpsAddr != "" {
 		if *tokensPath == "" {
 			fatalf("-https needs -tokens: a network listener without authentication is what §7 rules out")
 		}
-		if tokens, err = loadTokens(*tokensPath); err != nil {
+		if tokens, err = access.LoadTokens(*tokensPath); err != nil {
 			fatalf("tokens: %v", err)
 		}
-		cert, source, err := loadOrMakeCert(*tlsCert, *tlsKey, *stateDir)
+		cert, source, err := access.LoadOrMakeCert("ktestd", *tlsCert, *tlsKey, *stateDir)
 		if err != nil {
 			fatalf("tls: %v", err)
 		}
-		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert.tls}, MinVersion: tls.VersionTLS12}
+		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert.TLS}, MinVersion: tls.VersionTLS12}
 		cfg.Meta["tls.cert.source"] = source
-		cfg.Meta["tls.cert.sha256"] = cert.fingerprint
+		cfg.Meta["tls.cert.sha256"] = cert.Fingerprint
 		cfg.Meta["auth.identities"] = tokens.String()
 		fmt.Fprintf(os.Stderr, "ktestd: TLS certificate %s\nktestd:   sha256 %s\nktestd:   curl --pinnedpubkey %s\n",
-			source, cert.fingerprint, cert.pin)
+			source, cert.Fingerprint, cert.Pin)
 	}
 
 	// The monitor, opened as canlogb opens it. It sees this daemon's frames the
@@ -722,7 +723,7 @@ func main() {
 		d.provenance = cfg.Meta
 		di.bind(d, table)
 	}
-	ctl := &http.Server{Handler: local(d.mux(hub, rackHub)), ErrorLog: srvLog}
+	ctl := &http.Server{Handler: access.Local(d.mux(hub, rackHub)), ErrorLog: srvLog}
 	go serve(ctl, ln)
 	fmt.Fprintf(os.Stderr, "ktestd: recording %s to %s, control on unix://%s, cyclic floor %v (%s)\n",
 		iface, name, *sockPath, time.Duration(lim.MinPeriod), cfg.Meta["limits.source"])
@@ -733,7 +734,7 @@ func main() {
 		if err != nil {
 			fatalf("%v", err)
 		}
-		secure = &http.Server{Handler: rack(web.Handler(), authenticated(tokens, d.mux(hub, rackHub))),
+		secure = &http.Server{Handler: rack(web.Handler(), access.Authenticated(tokens, "ktestd", d.mux(hub, rackHub))),
 			TLSConfig: tlsCfg, ErrorLog: srvLog}
 		go func() {
 			if err := secure.ServeTLS(sl, "", ""); err != nil && err != http.ErrServerClosed {
@@ -1633,9 +1634,9 @@ func (l *loop) admit(in *inst, r *request) (record.ControlVerdict, error) {
 		// holding it has hung.
 		return record.VerdictAccepted, nil
 	}
-	if r.who.role != roleOperate {
+	if r.who.Role != roleOperate {
 		return record.VerdictForbidden, fmt.Errorf("%w: %q has the view role, which may read the streams and disarm, and nothing more",
-			errForbidden, r.who.name)
+			errForbidden, r.who.Name)
 	}
 	if r.internal {
 		// A DUT action acts for the DUT rack, under the dut instrument's
@@ -1692,13 +1693,13 @@ func holds(in *inst, r *request) bool {
 		subtle.ConstantTimeCompare([]byte(r.token), []byte(in.lease.token)) != 1 {
 		return false
 	}
-	return r.who.via != record.ViaTLS || sameName(in, r)
+	return r.who.Via != record.ViaTLS || sameName(in, r)
 }
 
 // sameName says whether r comes over TLS from the name that took the lease.
 func sameName(in *inst, r *request) bool {
-	return in.lease != nil && r.who.via == record.ViaTLS &&
-		in.lease.by.via == record.ViaTLS && r.who.name == in.lease.by.name
+	return in.lease != nil && r.who.Via == record.ViaTLS &&
+		in.lease.by.Via == record.ViaTLS && r.who.Name == in.lease.by.Name
 }
 
 // expire ends every lease whose term has run out. A client that crashed stops
@@ -1807,7 +1808,7 @@ func (l *loop) record(in *inst, t time.Time, seq uint32, req record.ControlReque
 	c := &record.Control{Seq: seq, Request: req, Verdict: v, Armed: in.armed,
 		Instrument: in.name, Kind: in.kind()}
 	if r != nil {
-		c.By, c.Via = r.who.name, r.who.via
+		c.By, c.Via = r.who.Name, r.who.Via
 		switch r.kind {
 		case reqSend, reqCyclicSet, reqCyclicDelete:
 			c.Frame, c.Period = &r.f, r.period
@@ -2222,12 +2223,12 @@ func (d *daemon) leaseTake(w http.ResponseWriter, r *http.Request) {
 	// Over the network the holder is whoever authenticated, not a name the
 	// client chooses: the recording's word for who held the bus has to be one
 	// nobody could have typed in for someone else.
-	if who := callerOf(r); who.via == record.ViaTLS {
-		if body.Holder != "" && body.Holder != who.name {
-			httpError(w, http.StatusBadRequest, 0, "over TLS the holder is the name you authenticated as, %q", who.name)
+	if who := callerOf(r); who.Via == record.ViaTLS {
+		if body.Holder != "" && body.Holder != who.Name {
+			httpError(w, http.StatusBadRequest, 0, "over TLS the holder is the name you authenticated as, %q", who.Name)
 			return
 		}
-		body.Holder = who.name
+		body.Holder = who.Name
 	}
 	// The holder's name is what the recording says held the bus, so it has
 	// to be there, and to fit.
@@ -2526,13 +2527,7 @@ func (d *daemon) submit(w http.ResponseWriter, r *http.Request, req *request) {
 }
 
 func httpError(w http.ResponseWriter, code int, seq uint32, format string, a ...any) {
-	body := map[string]any{"error": fmt.Sprintf(format, a...)}
-	if seq != 0 {
-		body["seq"] = seq
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(body)
+	access.Error(w, code, seq, format, a...)
 }
 
 // sendBody is one frame, as JSON:

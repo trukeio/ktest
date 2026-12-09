@@ -178,9 +178,9 @@ func (p *procs) start(w http.ResponseWriter, r *http.Request) {
 	var loadErr error
 	var suite *procedure.Suite
 	switch {
-	case who.role != roleOperate:
+	case who.Role != roleOperate:
 		loadErr = fmt.Errorf("%w: %q has the view role, which may read the streams and stop, and nothing more",
-			errForbidden, who.name)
+			errForbidden, who.Name)
 	case body.File == "" || body.Test == "":
 		loadErr = fmt.Errorf("%w: a run names its file and its test: {\"file\": \"ramp.robot\", \"test\": \"Ramp\"}", errProcedure)
 	case !filepath.IsLocal(body.File):
@@ -342,7 +342,7 @@ func (p *procs) shutdown(l *loop, t time.Time) {
 // ask makes a request of the control plane for the run, as a client would,
 // and waits for its answer.
 func (p *procs) ask(ctx context.Context, run *procRun, req *request) reply {
-	req.who = caller{name: run.who.name, role: run.who.role, via: record.ViaProcedure}
+	req.who = caller{Name: run.who.Name, Role: run.who.Role, Via: record.ViaProcedure}
 	req.reply = make(chan reply, 1)
 	select {
 	case p.d.reqs <- req:
@@ -427,7 +427,7 @@ func (a *rackAdapter) Set(ctx context.Context, channel string, value float64) er
 	armed := run.armed[cn.inst]
 	run.mu.Unlock()
 	if !leased {
-		holder := run.who.name
+		holder := run.who.Name
 		if holder == "" {
 			holder = "procedure"
 		}
@@ -665,8 +665,8 @@ func (p *procs) record(l *loop, t time.Time, e procEvent) {
 		rec[prEvent] = e.event
 		rec[prOutcome] = outcomeCode(e.outcome)
 		if e.event != runEnd {
-			rec[prVia] = byte(e.who.via)
-			putStr(rec, prBy, record.HolderMax, e.who.name)
+			rec[prVia] = byte(e.who.Via)
+			putStr(rec, prBy, record.HolderMax, e.who.Name)
 		}
 		if p.cur != nil {
 			rec[prState] = 1

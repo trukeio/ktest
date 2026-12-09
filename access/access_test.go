@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package access
 
 import (
 	"bytes"
@@ -24,21 +24,21 @@ func TestTokens(t *testing.T) {
 		"rolf operate " + hashOf("rolf-secret") + "\n" +
 		"\n" +
 		"dash view " + hashOf("dash-secret") + "  # a dashboard\n"
-	ts, err := parseTokens(strings.NewReader(file), "tokens")
+	ts, err := ParseTokens(strings.NewReader(file), "tokens")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := ts.String(), "dash:view, rolf:operate"; got != want {
 		t.Errorf("names %q, want %q", got, want)
 	}
-	if tk, ok := ts.lookup("rolf-secret"); !ok || tk.name != "rolf" || tk.role != roleOperate {
+	if tk, ok := ts.Lookup("rolf-secret"); !ok || tk.Name != "rolf" || tk.Role != Operate {
 		t.Errorf("rolf's token: %+v, %v", tk, ok)
 	}
-	if _, ok := ts.lookup("guess"); ok {
+	if _, ok := ts.Lookup("guess"); ok {
 		t.Error("a token the file does not hold was admitted")
 	}
 	// Someone who reads the file learns hashes, and a hash must not admit them.
-	if _, ok := ts.lookup(hashOf("rolf-secret")); ok {
+	if _, ok := ts.Lookup(hashOf("rolf-secret")); ok {
 		t.Error("the hash in the file admitted its reader")
 	}
 
@@ -53,7 +53,7 @@ func TestTokens(t *testing.T) {
 		{"a file that admits nobody", "# nobody\n", "admits nobody"},
 	} {
 		t.Run(bad.name, func(t *testing.T) {
-			_, err := parseTokens(strings.NewReader(bad.file), "tokens")
+			_, err := ParseTokens(strings.NewReader(bad.file), "tokens")
 			if err == nil || !strings.Contains(err.Error(), bad.want) {
 				t.Errorf("got %v, want an error mentioning %q", err, bad.want)
 			}
@@ -66,13 +66,13 @@ func TestTokensFileWritableByAnyoneIsRefused(t *testing.T) {
 	if err := os.WriteFile(p, []byte("rolf operate "+hashOf("x")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadTokens(p); err != nil {
+	if _, err := LoadTokens(p); err != nil {
 		t.Fatalf("an owner-only file must load: %v", err)
 	}
 	if err := os.Chmod(p, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadTokens(p); err == nil {
+	if _, err := LoadTokens(p); err == nil {
 		t.Fatal("a file anyone may write to was accepted, and anyone could admit themselves")
 	}
 }
@@ -81,7 +81,7 @@ func TestTokensFileWritableByAnyoneIsRefused(t *testing.T) {
 // the token it prints for the client, and does not carry that token.
 func TestNewTokenAdmitsItself(t *testing.T) {
 	var out, errw bytes.Buffer
-	if err := printNewToken(&out, &errw, "rolf:operate"); err != nil {
+	if err := PrintNewToken(&out, &errw, "ktestd", "rolf:operate"); err != nil {
 		t.Fatal(err)
 	}
 	line := out.String()
@@ -90,15 +90,15 @@ func TestNewTokenAdmitsItself(t *testing.T) {
 	if strings.Contains(line, tok) {
 		t.Error("the line for the file carries the token itself")
 	}
-	ts, err := parseTokens(strings.NewReader(line), "stdout")
+	ts, err := ParseTokens(strings.NewReader(line), "stdout")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk, ok := ts.lookup(tok); !ok || tk.name != "rolf" || tk.role != roleOperate {
+	if tk, ok := ts.Lookup(tok); !ok || tk.Name != "rolf" || tk.Role != Operate {
 		t.Errorf("the printed line does not admit the printed token: %+v, %v", tk, ok)
 	}
 	for _, spec := range []string{"rolf", "rolf:admin", "ro,lf:view"} {
-		if err := printNewToken(&out, &errw, spec); err == nil {
+		if err := PrintNewToken(&out, &errw, "ktestd", spec); err == nil {
 			t.Errorf("-new-token %s was accepted", spec)
 		}
 	}
@@ -119,7 +119,7 @@ func TestBearer(t *testing.T) {
 		if c.header != "" {
 			r.Header.Set("Authorization", c.header)
 		}
-		tok, ok := bearer(r)
+		tok, ok := Bearer(r)
 		if ok != c.ok || (ok && tok != c.tok) {
 			t.Errorf("Authorization %q: got %q, %v", c.header, tok, ok)
 		}
@@ -132,25 +132,25 @@ func TestBearer(t *testing.T) {
 // daemon by the names it was made for.
 func TestSelfSignedCertIsKept(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
-	a, src, err := loadOrMakeCert("", "", dir)
+	a, src, err := LoadOrMakeCert("ktestd", "", "", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(src, "made now") {
 		t.Errorf("first start: source %q, want a certificate made now", src)
 	}
-	b, src, err := loadOrMakeCert("", "", dir)
+	b, src, err := LoadOrMakeCert("ktestd", "", "", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(src, "made now") || a.fingerprint != b.fingerprint {
+	if strings.Contains(src, "made now") || a.Fingerprint != b.Fingerprint {
 		t.Errorf("the second start made a new certificate (%s)", src)
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "tls-key.pem")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("key file: %v, %v; want mode 0600", fi, err)
 	}
 
-	leaf, err := x509.ParseCertificate(a.tls.Certificate[0])
+	leaf, err := x509.ParseCertificate(a.TLS.Certificate[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestSelfSignedCertIsKept(t *testing.T) {
 			t.Errorf("a client trusting the certificate cannot reach %s: %v", name, err)
 		}
 	}
-	if _, _, err := loadOrMakeCert(filepath.Join(dir, "tls-cert.pem"), "", dir); err == nil {
+	if _, _, err := LoadOrMakeCert("ktestd", filepath.Join(dir, "tls-cert.pem"), "", dir); err == nil {
 		t.Error("-tls-cert without -tls-key was accepted")
 	}
 }

@@ -11,12 +11,15 @@ import { GridStack } from "gridstack";
 import type { Store } from "./store.ts";
 import type { Control } from "./control.ts";
 import type { Drawable } from "./widgets.ts";
+import "./services.ts";
 import {
   columnsOfGroup,
   groupsOf,
+  listed,
   scaleOf,
   scaled,
   stepped,
+  windowed,
   type Group,
   type Panel,
   type Pick,
@@ -35,6 +38,10 @@ const TAGS = {
   slider: "ktest-slider",
   button: "ktest-button",
   enum: "ktest-enum",
+  tile: "ktest-tile",
+  bar: "ktest-bar",
+  ring: "ktest-ring",
+  lamps: "ktest-lamps",
 } as const;
 
 /** One grid row, in pixels: 64 for the widget and 8 between rows, as the rack has always been. */
@@ -49,6 +56,14 @@ export class Rack {
   onRemove: (pick: Pick) => void = () => {};
   /** onMove is told after a widget has been dragged or resized, once the panel says where it is. */
   onMove: () => void = () => {};
+  /** row is one grid row's height in pixels; a rack of faceplates packs them tighter. */
+  row = ROW;
+  /**
+   * decorate is told of every box as it is built, so a rack program can add
+   * what is its own to it — a service's start and stop, say — without the
+   * rack knowing what those are.
+   */
+  decorate: (box: HTMLElement, g: Group, gi: number) => void = () => {};
 
   private host: HTMLElement;
   private store: Store;
@@ -74,11 +89,33 @@ export class Rack {
       const box = document.createElement("section");
       box.className = "instrument";
       box.dataset.group = String(gi);
-      const head = this.head(g, gi);
-      if (head) box.append(head);
+      if (g.instrument) box.dataset.instrument = g.instrument;
       const el = document.createElement("div");
       el.className = "grid-stack";
-      box.append(el);
+      if (g.style === "faceplate") {
+        // A rack unit: the strip, the grid beside it, and the vent at the end.
+        box.classList.add("faceplate");
+        const face = document.createElement("ktest-face") as unknown as Drawable & Record<string, unknown>;
+        Object.assign(face, {
+          store: this.store,
+          label: g.label || g.instrument || `Box ${gi + 1}`,
+          subtitle: g.subtitle ?? "",
+          icon: g.icon ?? "",
+          status: g.status ?? "",
+          info: g.info ?? [],
+        });
+        this.widgets.push(face);
+        const body = document.createElement("div");
+        body.className = "face-body";
+        body.append(el);
+        const vent = document.createElement("div");
+        vent.className = "vent";
+        box.append(face as unknown as HTMLElement, body, vent);
+      } else {
+        const head = this.head(g, gi);
+        if (head) box.append(head);
+        box.append(el);
+      }
       this.host.append(box);
       g.widgets.forEach((w, i) => {
         const item = document.createElement("div");
@@ -109,7 +146,7 @@ export class Rack {
       const grid = GridStack.init(
         {
           column: Math.min(48, Math.max(1, columnsOfGroup(p, g))),
-          cellHeight: ROW,
+          cellHeight: this.row,
           margin: 4,
           // Widgets stay where the panel puts them, rather than rising to fill
           // any space above: the layout is the panel's, not gridstack's.
@@ -132,6 +169,7 @@ export class Rack {
         this.onMove();
       });
       this.grids.push(grid);
+      this.decorate(box, g, gi);
     });
   }
 
@@ -173,8 +211,9 @@ export class Rack {
     const el = document.createElement(TAGS[w.type]) as unknown as Drawable & Record<string, unknown>;
     el.classList.add("widget");
     Object.assign(el, { store: this.store, control: this.control, label: w.label ?? "" });
-    if (w.type === "plot") Object.assign(el, { channels: w.channels ?? [], window: w.window ?? 10 });
+    if (listed(w)) Object.assign(el, { channels: w.channels ?? [] });
     else Object.assign(el, { channel: w.channel ?? "" });
+    if (windowed(w.type)) Object.assign(el, { window: w.window ?? (w.type === "tile" ? 60 : 10) });
     if (stepped(w.type)) Object.assign(el, { step: w.step ?? 0 });
     // The scale is resolved here rather than in the widget, so that the file's
     // silence means one thing in one place.

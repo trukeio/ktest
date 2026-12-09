@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package access
 
 import (
 	"crypto/ecdsa"
@@ -23,35 +23,35 @@ import (
 	"time"
 )
 
-// serverCert is the certificate the network listener presents, and the two
-// ways a client can pin it.
-type serverCert struct {
-	tls         tls.Certificate
-	fingerprint string // SHA-256 of the certificate, hex: what the recording names
-	pin         string // for curl's --pinnedpubkey: sha256// and the public key's SHA-256, base64
+// Cert is the certificate the network listener presents, and the two ways a
+// client can pin it.
+type Cert struct {
+	TLS         tls.Certificate
+	Fingerprint string // SHA-256 of the certificate, hex: what the recording names
+	Pin         string // for curl's --pinnedpubkey: sha256// and the public key's SHA-256, base64
 }
 
-// defaultStateDir is where the daemon keeps what it makes, following the XDG
-// convention for state: data that should survive a restart but is not
-// configuration.
-func defaultStateDir() string {
+// DefaultStateDir is where the program prog keeps what it makes, following
+// the XDG convention for state: data that should survive a restart but is
+// not configuration.
+func DefaultStateDir(prog string) string {
 	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
-		return filepath.Join(d, "ktestd")
+		return filepath.Join(d, prog)
 	}
 	if h, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(h, ".local", "state", "ktestd")
+		return filepath.Join(h, ".local", "state", prog)
 	}
-	return "ktestd-state"
+	return prog + "-state"
 }
 
-// loadOrMakeCert is the listener's certificate: the operator's files if given,
+// LoadOrMakeCert is the listener's certificate: the operator's files if given,
 // otherwise the one the daemon made on an earlier start, otherwise a new one.
 // It returns where the certificate came from, for the recording.
 //
 // A made certificate is kept, not remade on every start, because a client
 // that has pinned it or trusted it would otherwise be broken by a restart. It
 // is never overwritten: if either half exists, both must load.
-func loadOrMakeCert(certFile, keyFile, stateDir string) (*serverCert, string, error) {
+func LoadOrMakeCert(prog, certFile, keyFile, stateDir string) (*Cert, string, error) {
 	switch {
 	case certFile != "" && keyFile != "":
 		c, err := tls.LoadX509KeyPair(certFile, keyFile)
@@ -67,7 +67,7 @@ func loadOrMakeCert(certFile, keyFile, stateDir string) (*serverCert, string, er
 	cf, kf := filepath.Join(stateDir, "tls-cert.pem"), filepath.Join(stateDir, "tls-key.pem")
 	source := cf + " (self-signed)"
 	if !exists(cf) && !exists(kf) {
-		if err := makeSelfSigned(cf, kf); err != nil {
+		if err := makeSelfSigned(prog, cf, kf); err != nil {
 			return nil, "", err
 		}
 		source = cf + " (self-signed, made now)"
@@ -90,7 +90,7 @@ func exists(path string) bool {
 // instead of turning verification off. It names localhost, the loopback
 // addresses and whatever addresses the host has as it is made; a lab that
 // renames or readdresses the host, or has its own CA, supplies -tls-cert.
-func makeSelfSigned(certFile, keyFile string) error {
+func makeSelfSigned(prog, certFile, keyFile string) error {
 	if err := os.MkdirAll(filepath.Dir(certFile), 0o700); err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func makeSelfSigned(certFile, keyFile string) error {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "ktestd " + host},
+		Subject:               pkix.Name{CommonName: prog + " " + host},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
@@ -169,7 +169,7 @@ func writePEM(path, kind string, der []byte, mode os.FileMode) error {
 	return f.Close()
 }
 
-func describe(c tls.Certificate) (*serverCert, error) {
+func describe(c tls.Certificate) (*Cert, error) {
 	if len(c.Certificate) == 0 {
 		return nil, errors.New("tls: no certificate")
 	}
@@ -179,9 +179,9 @@ func describe(c tls.Certificate) (*serverCert, error) {
 	}
 	fp := sha256.Sum256(c.Certificate[0])
 	spki := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
-	return &serverCert{
-		tls:         c,
-		fingerprint: hex.EncodeToString(fp[:]),
-		pin:         "sha256//" + base64.StdEncoding.EncodeToString(spki[:]),
+	return &Cert{
+		TLS:         c,
+		Fingerprint: hex.EncodeToString(fp[:]),
+		Pin:         "sha256//" + base64.StdEncoding.EncodeToString(spki[:]),
 	}, nil
 }

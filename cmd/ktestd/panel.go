@@ -3,110 +3,49 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/trukeio/logb"
 
+	"github.com/trukeio/ktest/panel"
 	"github.com/trukeio/ktest/record"
 )
 
-// A panel is a rack layout: widgets placed on a grid, each bound to channels
-// by name (§10.1). It is data, not code — the browser builds the rack from it
-// — which is what lets a recording carry the rack it was made with.
-//
-//	{
-//	  "title": "Engine bench",
-//	  "widgets": [
-//	    {"type": "readout", "channel": "EngineData.EngineSpeed", "x": 0, "y": 0, "w": 3, "h": 2},
-//	    {"type": "plot", "channels": ["EngineData.EngineSpeed"], "window": 10,
-//	     "x": 3, "y": 0, "w": 9, "h": 4}
-//	  ]
-//	}
-//
-// A channel is a stream's name and a field's, as the recording has them. The
-// grid is 12 columns unless "columns" says otherwise; x, y, w and h are in grid
-// cells, the shape gridstack serialises, and every widget lies inside the grid
-// and clear of every other.
-//
-// A panel may instead be a stack of boxes, one to an instrument, which is what
-// a rack looks like when it is made of instruments rather than of widgets:
-//
-//	{
-//	  "title": "Bench",
-//	  "groups": [
-//	    {"instrument": "psu1", "label": "Power supply",
-//	     "widgets": [{"type": "setpoint", "channel": "psu1.ch1.v.set", "x": 0, "y": 0, "w": 3, "h": 2}]},
-//	    {"instrument": "scope1", "widgets": [...]}
-//	  ]
-//	}
-//
-// Each group is its own grid, drawn in the order given, top to bottom, and a
-// widget's x and y are its group's rather than the panel's — so a box can be
-// moved up or down without rewriting the coordinates of everything under it.
-// A group's "instrument" is the name the recording knows it by; what kind of
-// instrument it is comes from its control stream and is never stated here,
-// where it could be a second opinion and wrong.
+// A panel is the rack's layout: widgets on a grid, bound to channels by name
+// (§10.1). Its shape and the rules every rack holds it to are package panel;
+// what is ktestd's own is which channels can be written and which are scope
+// channels, which panelRules says.
 //
 // The rack edits its panel too. A save, PUT /panel, is checked exactly as the
 // file is at start, written back to that file, embedded in the recording again
 // and recorded in rack.panel; see savePanel.
-type panel struct {
-	Title   string   `json:"title"`
-	Columns int      `json:"columns"`
-	Widgets []widget `json:"widgets"`
-	Groups  []group  `json:"groups"`
-}
 
-// A group is one instrument's box: its own grid, of the panel's width unless
-// it says otherwise.
-type group struct {
-	Instrument string   `json:"instrument"`
-	Label      string   `json:"label"`
-	Columns    int      `json:"columns"`
-	Widgets    []widget `json:"widgets"`
+// panelRules is ktestd's channels as a panel sees them: a channel that can be
+// set is named as parseChannel reads one, a switch is out or on, and a scope
+// channel is scope1.ch1.
+var panelRules = panel.Rules{
+	Instrument: keyInstrument,
+	Settable: func(c string) (bool, bool) {
+		cn, err := parseChannel(c)
+		if err != nil {
+			return false, false
+		}
+		return isSwitch(cn.what), true
+	},
+	SettableExample: "psu1.ch1.v.set",
+	Waveform:        scopeChannel.MatchString,
+	WaveformExample: "scope1.ch1",
 }
-
-type widget struct {
-	Type     string   `json:"type"`
-	Label    string   `json:"label"`
-	Channel  string   `json:"channel"`
-	Channels []string `json:"channels"`
-	Window   float64  `json:"window"`  // plot: seconds shown
-	Step     float64  `json:"step"`    // setpoint, knob and slider: the step it moves in; 0 for any
-	Min      float64  `json:"min"`     // gauge, knob and slider: the ends of the scale;
-	Max      float64  `json:"max"`     // both unsaid means 0 to 100
-	Options  []option `json:"options"` // enum: the values it offers
-	X        int      `json:"x"`
-	Y        int      `json:"y"`
-	W        int      `json:"w"`
-	H        int      `json:"h"`
-}
-
-// An option is one choice an enum offers: the value it sets, and what it is
-// called on screen. A value without a label is shown as the number it is.
-type option struct {
-	Value float64 `json:"value"`
-	Label string  `json:"label"`
-}
-
-// hasStep and hasScale are the widgets those belong to. A key on a widget that
-// has no use for it is refused rather than ignored, for the same reason a
-// misspelt key is: it was meant to do something, and it would do nothing.
-func hasStep(t string) bool  { return t == "setpoint" || t == "knob" || t == "slider" }
-func hasScale(t string) bool { return t == "gauge" || t == "knob" || t == "slider" }
 
 // loadPanel reads and checks a panel file, and returns it as given: the bytes
 // the browser is served and the recording embeds are the file, not a
@@ -125,183 +64,9 @@ func loadPanel(path string) ([]byte, error) {
 	return raw, nil
 }
 
-// checkPanel is what the daemon can know of a panel before it is used — shape,
-// types and placement; whether a channel exists is known only once its stream
-// does, and the rack says so beside the widget. A file at start and a save
-// from the rack are held to the same rules, by this.
-func checkPanel(raw []byte) error {
-	var p panel
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	// A misspelt key is refused rather than ignored: a widget that silently
-	// lost its binding would show nothing, and look like a quiet channel.
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
-		return err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("something follows the panel's closing brace")
-	}
-	if p.Columns < 0 || p.Columns > 48 {
-		return fmt.Errorf("%d columns; a panel has 1 to 48, or 12 when unsaid", p.Columns)
-	}
-	cols := p.Columns
-	if cols == 0 {
-		cols = 12
-	}
-	// A panel is either one grid or a stack of boxes, never both: a file
-	// saying both would leave the order of the two unstated, and the rack
-	// would have to invent it.
-	if len(p.Widgets) > 0 && len(p.Groups) > 0 {
-		return errors.New(`a panel has either "widgets" or "groups", not both`)
-	}
-	if len(p.Groups) == 0 {
-		return checkWidgets(p.Widgets, cols, "")
-	}
-	for gi, g := range p.Groups {
-		gcols := g.Columns
-		if gcols == 0 {
-			gcols = cols
-		}
-		if gcols < 1 || gcols > 48 {
-			return fmt.Errorf("group %d (%s): %d columns; a group has 1 to 48, or the panel's when unsaid",
-				gi, groupName(g), g.Columns)
-		}
-		in := fmt.Sprintf("group %d (%s): ", gi, groupName(g))
-		if err := checkWidgets(g.Widgets, gcols, in); err != nil {
-			return err
-		}
-		if g.Instrument == "" {
-			continue
-		}
-		// A box that names an instrument and holds another's widget is a
-		// contradiction inside the file, and so is refused here. Whether the
-		// instrument exists is not knowable yet — a panel is written before
-		// its streams arrive, and replays against a recording — so that is
-		// left to the rack to say beside the box (§10.1).
-		for i, w := range g.Widgets {
-			for _, c := range append([]string{w.Channel}, w.Channels...) {
-				if c == "" {
-					continue
-				}
-				if inst := keyInstrument(c); inst != g.Instrument {
-					return fmt.Errorf("%swidget %d (%s): %s is %s's, and the box is %s's",
-						in, i, w.Type, c, inst, g.Instrument)
-				}
-			}
-		}
-	}
-	return nil
-}
-
-// groupName is what a group is called in a complaint: the instrument it is
-// for, what it is labelled, or that it is neither.
-func groupName(g group) string {
-	switch {
-	case g.Instrument != "":
-		return g.Instrument
-	case g.Label != "":
-		return g.Label
-	}
-	return "unnamed"
-}
-
-// checkWidgets holds one grid's widgets to their types' rules and to the grid
-// itself: each inside it, and clear of every other. in names the box they are
-// in, and is empty for a panel that is a single grid.
-func checkWidgets(ws []widget, cols int, in string) error {
-	for i, w := range ws {
-		where := fmt.Sprintf("%swidget %d (%s)", in, i, w.Type)
-		switch w.Type {
-		case "readout", "gauge":
-			if w.Channel == "" || len(w.Channels) > 0 {
-				return fmt.Errorf(`%s: a %s shows one "channel"`, where, w.Type)
-			}
-		case "plot":
-			if len(w.Channels) == 0 || w.Channel != "" {
-				return fmt.Errorf(`%s: a plot draws "channels", a list`, where)
-			}
-			if w.Window < 0 {
-				return fmt.Errorf("%s: a window of %g s", where, w.Window)
-			}
-		case "scope":
-			// A scope draws one channel's acquisitions, so its channel is a
-			// scope channel and not one of the accounts around it: scope1.ch1,
-			// never scope1.ch1.env or scope1.ch1.vert.vdiv.set.
-			if w.Channel == "" || len(w.Channels) > 0 || !scopeChannel.MatchString(w.Channel) {
-				return fmt.Errorf(`%s: a scope draws one "channel", a scope channel such as scope1.ch1`, where)
-			}
-		case "setpoint", "toggle", "knob", "slider", "button", "enum":
-			// These write, so their channel must be one that can be written,
-			// and of the right kind: a toggle and a button switch something on
-			// or off, the rest set a number.
-			cn, err := parseChannel(w.Channel)
-			if err != nil || len(w.Channels) > 0 {
-				return fmt.Errorf(`%s: a %s writes one "channel" that can be set, such as psu1.ch1.v.set`, where, w.Type)
-			}
-			if (w.Type == "toggle" || w.Type == "button") != isSwitch(cn.what) {
-				return fmt.Errorf("%s: a toggle or a button switches something on or off, such as out.set or "+
-					"on.set, and a %s sets a number; %s is neither", where, w.Type, w.Channel)
-			}
-			if w.Step < 0 {
-				return fmt.Errorf("%s: a step of %g", where, w.Step)
-			}
-			if w.Type == "enum" {
-				// One choice is not a choice, and two choices that set the
-				// same value are one of them twice.
-				if len(w.Options) < 2 {
-					return fmt.Errorf(`%s: an enum offers at least two "options"`, where)
-				}
-				seen := map[float64]bool{}
-				for _, o := range w.Options {
-					if seen[o.Value] {
-						return fmt.Errorf("%s: two options set %g", where, o.Value)
-					}
-					seen[o.Value] = true
-				}
-			}
-		case "lamp":
-			if w.Channel == "" || len(w.Channels) > 0 {
-				return fmt.Errorf(`%s: a lamp shows one "channel"`, where)
-			}
-		default:
-			return fmt.Errorf(`%s: no widget type %q; there are "readout", "gauge", "plot", "scope", "setpoint", `+
-				`"knob", "slider", "enum", "toggle", "button" and "lamp"`, where, w.Type)
-		}
-		if w.Step != 0 && !hasStep(w.Type) {
-			return fmt.Errorf(`%s: only a setpoint, a knob or a slider has a "step"`, where)
-		}
-		if len(w.Options) > 0 && w.Type != "enum" {
-			return fmt.Errorf(`%s: only an enum has "options"`, where)
-		}
-		// A scale belongs to the widgets that draw one, and must be an
-		// interval: a needle on a scale of no width says nothing, and would
-		// divide by zero saying it. Both ends unsaid is the 0 to 100 a scale
-		// falls back to.
-		if w.Min != 0 || w.Max != 0 {
-			if !hasScale(w.Type) {
-				return fmt.Errorf(`%s: only a gauge, a knob or a slider has a "min" and a "max"`, where)
-			}
-			if w.Max <= w.Min {
-				return fmt.Errorf("%s: a scale from %g to %g", where, w.Min, w.Max)
-			}
-		}
-		if w.X < 0 || w.Y < 0 || w.W < 1 || w.H < 1 {
-			return fmt.Errorf("%s: placed at %d,%d, %d by %d cells", where, w.X, w.Y, w.W, w.H)
-		}
-		// A widget off the grid or on top of another would be moved by the
-		// layout to somewhere the file does not say, and a rack that is not
-		// the panel it was given is the thing a check is for.
-		if w.X+w.W > cols {
-			return fmt.Errorf("%s: columns %d to %d of a grid of %d", where, w.X, w.X+w.W-1, cols)
-		}
-		for j, o := range ws[:i] {
-			if w.X < o.X+o.W && o.X < w.X+w.W && w.Y < o.Y+o.H && o.Y < w.Y+w.H {
-				return fmt.Errorf("%s overlaps widget %d (%s)", where, j, o.Type)
-			}
-		}
-	}
-	return nil
-}
+// checkPanel is what the daemon can know of a panel before it is used; a
+// file at start and a save from the rack are held to the same rules, by this.
+func checkPanel(raw []byte) error { return panel.Check(raw, panelRules) }
 
 // panelState is the panel in force. The loop replaces it whole, and the
 // handlers that serve it read it without a lock.
@@ -397,19 +162,19 @@ func (l *loop) savePanel(r *request, t time.Time) reply {
 	var v uint8
 	var err error
 	switch {
-	case r.who.role != roleOperate:
+	case r.who.Role != roleOperate:
 		v, err = panelForbidden, fmt.Errorf("%w: %q has the view role, which may read the streams and disarm, and nothing more",
-			errForbidden, r.who.name)
+			errForbidden, r.who.Name)
 	case r.match != cur.sha:
 		v, err = panelStale, fmt.Errorf("%w: it was edited from %.12s…, and revision %d, %.12s…, has been saved since",
 			errStale, r.match, cur.rev, cur.sha)
 	default:
-		if werr := replaceFile(l.d.panelPath, r.panel); werr != nil {
+		if werr := panel.ReplaceFile(l.d.panelPath, r.panel); werr != nil {
 			v, err = panelUnwritten, fmt.Errorf("%w: %v", errPanelFile, werr)
 		}
 	}
 	if err == nil {
-		cur = newPanelState(r.panel, cur.rev+1, r.who.name)
+		cur = newPanelState(r.panel, cur.rev+1, r.who.Name)
 		// The same name as at start: a reader keeps the last attachment of a
 		// name, so a recording ends with the panel that was in force at its
 		// end, and a stream joined late ends its preamble with the one in
@@ -421,37 +186,6 @@ func (l *loop) savePanel(r *request, t time.Time) reply {
 	}
 	l.panelRecord(t, l.seq, v, r, cur)
 	return reply{seq: l.seq, err: err}
-}
-
-// replaceFile writes data to path by way of a file beside it, synced, and a
-// rename, keeping the permissions path had.
-func replaceFile(path string, data []byte) error {
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
-		mode = fi.Mode().Perm()
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err == nil {
-		err = f.Chmod(mode)
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
 }
 
 // The panel stream's record layout, in bytes: t 0–7, seq 8–11, verdict 12,
@@ -505,8 +239,8 @@ func (l *loop) panelRecord(t time.Time, seq uint32, v uint8, r *request, p *pane
 		le.PutUint32(rec[pnSeq:], seq)
 		rec[pnVerdict] = v
 		if r != nil {
-			rec[pnVia] = byte(r.who.via)
-			copy(rec[pnBy:pnBy+record.HolderMax], r.who.name)
+			rec[pnVia] = byte(r.who.Via)
+			copy(rec[pnBy:pnBy+record.HolderMax], r.who.Name)
 		}
 		le.PutUint32(rec[pnRev:], p.rev)
 		copy(rec[pnSHA:pnSHA+64], p.sha)

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/trukeio/ktest/panel"
 )
 
 // TestCheckPanel holds a save from the rack to the rules a file is held to at
@@ -105,7 +107,7 @@ func TestCheckPanelDials(t *testing.T) {
 		{"a scale that is not an interval", `"min": 0, "max": 30`, `"min": 30, "max": 0`, "a scale from 30 to 0"},
 		{"a scale of no width", `"min": 0, "max": 30`, `"min": 7, "max": 7`, "a scale from 7 to 7"},
 		{"a scale on something with no scale", `{"type": "gauge", "channel": "psu1.ch1.meas.i"`,
-			`{"type": "readout", "min": 1, "max": 2, "channel": "psu1.ch1.meas.i"`, `only a gauge, a knob or a slider has a "min"`},
+			`{"type": "readout", "min": 1, "max": 2, "channel": "psu1.ch1.meas.i"`, `only a gauge, a knob, a slider, a ring or a bar has a "min"`},
 		{"a step on a gauge", `{"type": "gauge", "channel": "psu1.ch1.meas.i"`,
 			`{"type": "gauge", "step": 1, "channel": "psu1.ch1.meas.i"`, `only a setpoint, a knob or a slider has a "step"`},
 		{"a knob on a switch", `"channel": "psu1.ch1.v.set", "min": -5`, `"channel": "psu1.ch1.out.set", "min": -5`,
@@ -154,7 +156,7 @@ func TestCheckPanelChoices(t *testing.T) {
 			`"type": "button", "options": [{"value": 1}], "channel": "psu1.ch2.out.set"`, `only an enum has "options"`},
 		{"a scale on a button", `"type": "button", "channel": "psu1.ch2.out.set"`,
 			`"type": "button", "min": 0, "max": 1, "channel": "psu1.ch2.out.set"`,
-			`only a gauge, a knob or a slider has a "min"`},
+			`only a gauge, a knob, a slider, a ring or a bar has a "min"`},
 		{"a step on an enum", `"type": "enum", "channel": "psu1.ch1.v.set"`,
 			`"type": "enum", "step": 1, "channel": "psu1.ch1.v.set"`, `only a setpoint, a knob or a slider has a "step"`},
 		{"a misspelt key on an option", `{"value": 3.3}`, `{"valu": 3.3}`, "unknown field"},
@@ -201,7 +203,7 @@ func TestReplaceFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"widgets":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(path, []byte(`{"title":"new","widgets":[]}`)); err != nil {
+	if err := panel.ReplaceFile(path, []byte(`{"title":"new","widgets":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)

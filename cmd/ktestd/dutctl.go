@@ -171,7 +171,7 @@ func (di *dutInst) Run(ctx context.Context, action string) error {
 // dutRequest is a mode change or an action, admitted: on the loop, after the
 // decision is recorded, carried out by the core.
 func (l *loop) dutRequest(in *inst, r *request, t time.Time) reply {
-	by := secondary.By{Name: r.who.name, Via: r.who.via}
+	by := secondary.By{Name: r.who.Name, Via: r.who.Via}
 	if r.kind == reqDutMode {
 		in.dut.core.SetMode(l.seq, by, r.name, t)
 	} else {
@@ -383,7 +383,7 @@ func (a *dutAdapter) ask(ctx context.Context, req *request, what string) error {
 		return procedure.Failf(procedure.Fail, "no action is under way")
 	}
 	req.internal = true
-	req.who = caller{name: info.By.Name, role: roleOperate, via: record.ViaAction}
+	req.who = caller{Name: info.By.Name, Role: roleOperate, Via: record.ViaAction}
 	req.reply = make(chan reply, 1)
 	select {
 	case a.d.reqs <- req:

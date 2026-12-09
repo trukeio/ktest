@@ -1,0 +1,53 @@
+package panel
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestFaceplate holds a box drawn as a faceplate, and the widgets a service
+// rack is made of, to their rules under the zero Rules: a rack that writes
+// nothing and has no waveforms.
+func TestFaceplate(t *testing.T) {
+	good := `{"title": "services", "groups": [
+		{"instrument": "db", "label": "Database", "style": "faceplate", "icon": "database",
+		 "subtitle": "PostgreSQL", "status": "db.state.status",
+		 "info": [{"label": "Version", "channel": "db.state.version"}, {"label": "Uptime", "channel": "db.docker.uptime"}],
+		 "widgets": [
+			{"type": "bar", "label": "Connections", "channels": ["db.metrics.conn", "db.metrics.conn_max"], "x": 0, "y": 0, "w": 3, "h": 2},
+			{"type": "tile", "label": "Commits", "channel": "db.metrics.commits", "window": 60, "x": 3, "y": 0, "w": 3, "h": 2},
+			{"type": "ring", "channel": "db.docker.cpu", "max": 400, "x": 6, "y": 0, "w": 2, "h": 2},
+			{"type": "bar", "channel": "db.docker.mem_pct", "x": 8, "y": 0, "w": 2, "h": 2},
+			{"type": "lamps", "channels": ["db.probe.SQL"], "x": 10, "y": 0, "w": 2, "h": 2}
+		]}
+	]}`
+	if err := Check([]byte(good), Rules{}); err != nil {
+		t.Fatalf("a good panel: %v", err)
+	}
+	for _, tc := range []struct{ name, from, to, want string }{
+		{"an unknown style", `"style": "faceplate"`, `"style": "rack"`, `no style "rack"`},
+		{"faceplate keys on a plain box", `"style": "faceplate", `, ``, `belong to a box of "style": "faceplate"`},
+		{"an icon that is not a name", `"icon": "database"`, `"icon": "Data Base"`, `icon "Data Base"`},
+		{"another's status", `"status": "db.state.status"`, `"status": "web.state.status"`, "the faceplate shows web.state.status"},
+		{"an info line without a channel", `"channel": "db.state.version"`, `"channel": ""`, `info 0: a line has a "label" and a "channel"`},
+		{"a bar of three channels", `"db.metrics.conn_max"]`, `"db.metrics.conn_max", "db.metrics.x"]`, "a bar shows one"},
+		{"a bar of a total with a scale", `"db.metrics.conn_max"], "x"`, `"db.metrics.conn_max"], "max": 5, "x"`, "the total is the scale"},
+		{"a tile of two channels", `"channel": "db.metrics.commits"`, `"channels": ["db.metrics.commits"]`, "a tile shows one"},
+		{"a window on a ring", `"max": 400`, `"max": 400, "window": 5`, `only a plot or a tile has a "window"`},
+		{"lamps without channels", `"channels": ["db.probe.SQL"]`, `"channels": []`, "a row of lamps shows"},
+		{"an empty lamp", `"channels": ["db.probe.SQL"]`, `"channels": ["db.probe.SQL", ""]`, "one of its channels is empty"},
+		{"a setpoint on a rack that writes nothing", `"type": "tile", "label": "Commits", "channel": "db.metrics.commits", "window": 60`,
+			`"type": "setpoint", "channel": "db.metrics.commits"`, "this rack has none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := strings.Replace(good, tc.from, tc.to, 1)
+			if bad == good {
+				t.Fatalf("the case changed nothing")
+			}
+			err := Check([]byte(bad), Rules{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want an error naming %q", err, tc.want)
+			}
+		})
+	}
+}

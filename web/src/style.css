@@ -675,3 +675,229 @@ th {
   padding: 16px;
   color: var(--dim);
 }
+
+/* The widgets of a rack of services (services.ts). Colours come from the
+   variables above, so a rack program that restyles them restyles these. */
+:root {
+  --accent: #4e79a7;
+  --track: color-mix(in srgb, var(--line) 70%, transparent);
+}
+ktest-tile .value,
+ktest-bar .value {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+ktest-tile {
+  display: flex;
+  flex-direction: column;
+}
+ktest-tile .spark {
+  flex: 1;
+  min-height: 12px;
+  width: 100%;
+}
+ktest-tile .spark .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+ktest-tile .spark .area {
+  fill: color-mix(in srgb, var(--accent) 15%, transparent);
+  stroke: none;
+}
+ktest-bar .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+ktest-bar .track {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--track);
+  overflow: hidden;
+}
+ktest-bar .fill {
+  height: 100%;
+  width: 0;
+  border-radius: 4px;
+  background: var(--live);
+}
+ktest-bar.high .fill {
+  background: var(--bad);
+}
+ktest-bar .pct {
+  color: var(--dim);
+  font-size: 12px;
+  min-width: 3em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+ktest-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+ktest-ring .ring {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+ktest-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+ktest-ring .track {
+  stroke: var(--track);
+}
+ktest-ring .arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+ktest-ring.high .arc {
+  stroke: var(--bad);
+}
+ktest-ring .pct {
+  fill: var(--text);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+ktest-lamps ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+ktest-lamps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+ktest-lamps .lamp {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dim);
+  box-sizing: border-box;
+}
+ktest-lamps li.on .lamp {
+  background: var(--live);
+  border-color: var(--live);
+}
+ktest-lamps li.off .lamp {
+  background: var(--bad);
+  border-color: var(--bad);
+}
+
+/* A faceplate: a box drawn as a rack unit, the strip on the left, the grid
+   beside it and a vent at the end. */
+.instrument.faceplate {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.instrument.faceplate > .face-body {
+  flex: 1;
+  min-width: 0;
+}
+.instrument.faceplate > .vent {
+  flex: none;
+  width: 40px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(to bottom, #2b313b 0 4px, #11151b 4px 7px);
+}
+ktest-face {
+  flex: none;
+  width: 290px;
+  display: flex;
+  gap: 14px;
+}
+ktest-face .ident {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 150px;
+}
+ktest-face .icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--accent);
+}
+ktest-face .icon svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+ktest-face .names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+ktest-face .label {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+ktest-face .subtitle {
+  color: var(--dim);
+  font-size: 12px;
+}
+ktest-face .facts {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+ktest-face .status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+ktest-face .status .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+ktest-face .status.good .dot {
+  background: var(--live);
+}
+ktest-face .status.busy .dot {
+  background: var(--warn);
+}
+ktest-face .status.bad .dot {
+  background: var(--bad);
+}
+ktest-face dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 0;
+}
+ktest-face dt {
+  color: var(--dim);
+}
+ktest-face dd {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
