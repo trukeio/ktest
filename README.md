@@ -63,12 +63,13 @@ The full design is in [doc/test-software-outline.md](doc/test-software-outline.m
 | `cmd/logbcheck` | Checks a recording against independent references, such as candump logs and simulator transcripts. It also checks every control decision against the declared limits. |
 | `cmd/psusim` | A simulated two-channel bench supply (Keysight SCPI dialect) with a resistive load on each channel. |
 | `cmd/dmmsim` | A simulated FNIRSI TMP-610S multimeter on a pty, speaking its USB serial protocol, firmware quirks included. |
+| `cmd/lacap` | Captures 8 or 16 digital inputs with a Cypress FX2 (CY7C68013A) logic analyzer board, or a simulated one, and writes a VCD. The board needs sigrok's firmware, from the `sigrok-firmware-fx2lafw` package. Not part of the rack yet. |
 | `cmd/scopesim` | A simulated oscilloscope (Siglent SDS1000X-E SCPI dialect). |
 | `cmd/dutsim` | A simulated DUT on a CAN interface. It sends an alive counter and an engine speed, reads its supply from `psusim`, and reacts to a dip in one of four configured ways. Its frames are in `dut/dutsim.dbc`. |
 | `cmd/vcanprobe` | Measures what a SocketCAN interface can actually do (timestamping, pacing, overflow). |
 
 The Go packages are `can/` (SocketCAN), `record/` (frames to Logb), `stream/`
-(fanning out a Logb stream to many consumers), `psu/`, `scope/` and `dmm/`
+(fanning out a Logb stream to many consumers), `psu/`, `scope/`, `dmm/` and `la/`
 (instrument drivers and simulators), and `access/` and `panel/` (see below). The
 browser UI is in `web/`. It is written in TypeScript, and its built output in
 `web/dist/` is committed and embedded in `ktestd`.
