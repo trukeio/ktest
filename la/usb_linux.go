@@ -157,63 +157,93 @@ func (q *bulkQueue) submit(i int) error {
 // errTimeout is a wait that ended with nothing read.
 var errTimeout = errors.New("usb: timed out")
 
-// wait waits for the next read to complete and returns its index, its data and
-// when it was seen. Reads on one endpoint complete in order.
-func (q *bulkQueue) wait(timeout time.Duration) (int, []byte, time.Time, error) {
+// reap waits for any read to complete and returns its index and when that was
+// seen.
+func (q *bulkQueue) reap(timeout time.Duration) (int, time.Time, error) {
 	deadline := time.Now().Add(timeout)
 	for {
 		var done uintptr
 		_, err := q.d.ioctl(ioctlReap, unsafe.Pointer(&done))
 		at := time.Now()
 		if err == nil {
-			i := q.next
-			u := &q.urbs[i]
-			if done != uintptr(unsafe.Pointer(u)) {
-				return 0, nil, at, errors.New("usb: reads completed out of order")
+			size := unsafe.Sizeof(usbURB{})
+			off := done - uintptr(unsafe.Pointer(&q.urbs[0]))
+			if off%size != 0 || off/size >= uintptr(len(q.urbs)) {
+				return 0, at, errors.New("usb: a read completed that is not this queue's")
 			}
-			q.next = (q.next + 1) % len(q.urbs)
 			q.queued--
-			off := int(u.buffer - uintptr(unsafe.Pointer(&q.mem[0])))
-			p := q.mem[off : off+int(u.actual)]
-			if u.status != 0 && u.status != errURBCanceled {
-				return i, p, at, fmt.Errorf("usb: read: %w", unix.Errno(-u.status))
-			}
-			return i, p, at, nil
+			return int(off / size), at, nil
 		}
 		if err != unix.EAGAIN {
-			return 0, nil, at, fmt.Errorf("usb: %w", err)
+			return 0, at, fmt.Errorf("usb: %w", err)
 		}
 		left := deadline.Sub(at)
 		if left <= 0 {
-			return 0, nil, at, errTimeout
+			return 0, at, errTimeout
 		}
 		// usbfs reports a completed transfer as writable.
 		fds := []unix.PollFd{{Fd: int32(q.d.fd), Events: unix.POLLOUT}}
 		if _, err := unix.Poll(fds, int(left/time.Millisecond)+1); err != nil && err != unix.EINTR {
-			return 0, nil, at, fmt.Errorf("usb: %w", err)
+			return 0, at, fmt.Errorf("usb: %w", err)
 		}
 	}
 }
 
-// cancel takes back every read still queued. What had arrived in them is then
-// returned by wait, as short reads.
-func (q *bulkQueue) cancel() {
+// data is what a completed read holds.
+func (q *bulkQueue) data(i int) []byte {
+	off := int(q.urbs[i].buffer - uintptr(unsafe.Pointer(&q.mem[0])))
+	return q.mem[off : off+int(q.urbs[i].actual)]
+}
+
+// wait waits for the next read to complete and returns its index, its data and
+// when it was seen. Reads on one endpoint complete in the order they were
+// queued, so long as none is taken back.
+func (q *bulkQueue) wait(timeout time.Duration) (int, []byte, time.Time, error) {
+	i, at, err := q.reap(timeout)
+	if err != nil {
+		return 0, nil, at, err
+	}
+	if i != q.next {
+		return 0, nil, at, errors.New("usb: reads completed out of order")
+	}
+	q.next = (q.next + 1) % len(q.urbs)
+	if st := q.urbs[i].status; st != 0 {
+		return i, nil, at, fmt.Errorf("usb: read: %w", unix.Errno(-st))
+	}
+	return i, q.data(i), at, nil
+}
+
+// drain takes back every read still queued and returns what had arrived in
+// them, in order. The queue is then empty, unless err says otherwise.
+func (q *bulkQueue) drain() (got [][]byte, at time.Time, err error) {
+	first, n := q.next, q.queued
 	// Newest first, so that data still arriving cannot go into a later read
-	// after an earlier one was taken back.
-	for k := q.queued - 1; k >= 0; k-- {
-		q.d.ioctl(ioctlDiscard, unsafe.Pointer(&q.urbs[(q.next+k)%len(q.urbs)]))
+	// after an earlier one was taken back. They complete in that order too.
+	for k := n - 1; k >= 0; k-- {
+		q.d.ioctl(ioctlDiscard, unsafe.Pointer(&q.urbs[(first+k)%len(q.urbs)]))
 	}
-}
-
-// close takes the reads back and frees their memory, once the kernel has given
-// up every one. If it does not, the memory is left mapped: it is still written.
-func (q *bulkQueue) close() {
-	q.cancel()
 	for q.queued > 0 {
-		before := q.queued
-		if _, _, _, err := q.wait(time.Second); err != nil && q.queued == before {
-			return
+		if _, at, err = q.reap(time.Second); err != nil {
+			return nil, at, err
 		}
 	}
-	unix.Munmap(q.mem)
+	for k := range n {
+		i := (first + k) % len(q.urbs)
+		if st := q.urbs[i].status; st != 0 && st != errURBCanceled {
+			break
+		}
+		if p := q.data(i); len(p) > 0 {
+			got = append(got, p)
+		}
+	}
+	return got, at, nil
+}
+
+// close takes the reads back and frees their memory. If the kernel does not
+// give up every one, the memory is left mapped: it may still be written.
+func (q *bulkQueue) close() error {
+	if _, _, err := q.drain(); err != nil {
+		return err
+	}
+	return unix.Munmap(q.mem)
 }

@@ -214,6 +214,13 @@ func settle(c Config) time.Duration {
 	return c.Duration(uint64(fifoBytes/c.Width())) + 5*time.Millisecond
 }
 
+// Alive asks the board for its version, to learn whether it is still there. It
+// must not be called during a stream.
+func (f *FX2) Alive() error {
+	var v [2]byte
+	return f.d.control(usbVendorIn, reqVersion, 0, v[:])
+}
+
 // Close gives the board up. The firmware stays loaded.
 func (f *FX2) Close() error {
 	f.d.release(0)
@@ -241,7 +248,10 @@ func (f *FX2) Stream(cfg Config, stop <-chan struct{}, sink func([]byte, time.Ti
 		return time.Time{}, err
 	}
 	defer func() {
-		q.close()
+		// Reads the kernel kept would be the next stream's to trip over.
+		if cerr := q.close(); cerr != nil && (err == nil || errors.Is(err, ErrOverrun)) {
+			err = fmt.Errorf("la: %w", cerr)
+		}
 		time.Sleep(settle(cfg))
 	}()
 
@@ -266,13 +276,12 @@ func (f *FX2) Stream(cfg Config, stop <-chan struct{}, sink func([]byte, time.Ti
 				continue
 			}
 			// What reached the reads still out is good, and is the end.
-			q.cancel()
-			for q.queued > 0 {
-				_, p, at, err := q.wait(time.Second)
-				if err != nil {
-					break
-				}
-				if len(p) > 0 && !sink(p, at) {
+			got, at, err := q.drain()
+			if err != nil {
+				return started, fmt.Errorf("la: %w", err)
+			}
+			for _, p := range got {
+				if !sink(p, at) {
 					return started, nil
 				}
 			}

@@ -251,6 +251,10 @@ type Options struct {
 	// MaxChanges bounds the memory, at 8 bytes a change. An input left floating
 	// can change at every sample. 0 is 32 million, 256 MB.
 	MaxChanges int
+
+	// OnTrigger, if set, is called when the trigger is met, from the goroutine
+	// that reads the source. It must not block.
+	OnTrigger func()
 }
 
 // A Capture is a stretch of samples, held as the changes in it.
@@ -413,6 +417,9 @@ func (r *reducer) trigger(at uint64) {
 	r.trim()
 	r.waiting = false
 	c.Triggered, c.Trigger = true, at
+	if r.o.OnTrigger != nil {
+		r.o.OnTrigger()
+	}
 	if r.o.Samples > 0 {
 		r.end = at + r.o.Samples
 	}
