@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ func TestLaFlag(t *testing.T) {
 	for _, ok := range []string{
 		"la1=usb", "la2=usb:1-5.4,wide,rate=12M,pre=1ms,length=2s,names=tx+rx",
 		"la3=sim:uart:115200:hello+square:1000",
+		"la5=usb,decode=uart:d0:115200+can:d12:500k/2M,wide",
 	} {
 		if err := f.Set(ok); err != nil {
 			t.Errorf("-la %q: %v", ok, err)
@@ -36,6 +38,7 @@ func TestLaFlag(t *testing.T) {
 	for _, bad := range []string{
 		"la1=usb", "la4", "la4=net:x", "la4=usb,rate=24M,wide", "la4=usb,rate=7M", "la4=usb,length=0s", "la4=usb,pre=-1s",
 		"la4=sim:nosuch", "la4=usb,nosuch=1", "a.b=usb", "la4=usb,wide=1", "la4=usb,names=a+b+c+d+e+f+g+h+i",
+		"la4=usb,decode=", "la4=usb,decode=uart:d0", "la4=usb,decode=can:d8:500k", "la4=usb,decode=uart:d0:9600+uart:d0:19200",
 	} {
 		if err := f.Set(bad); err == nil {
 			t.Errorf("-la %q was accepted", bad)
@@ -109,6 +112,10 @@ func (r *laRig) set(part, what string, v float64) {
 	}
 }
 
+// taken says whether a capture has come in and nothing more is being done. Idle
+// alone may be from before it: a write is answered before its events are taken.
+func (r *laRig) taken() bool { return r.in.la.view != nil && r.idle() }
+
 func (r *laRig) idle() bool { return r.in.la.state == laIdle && r.in.la.run == runStop }
 
 // laRec is a record as a reader of the file has it.
@@ -169,7 +176,7 @@ func TestLaCaptureIsRecorded(t *testing.T) {
 	r.set("trigger", "d1", ltRise)
 	r.set("capture", "pre", 0.002)
 	r.set("capture", "run", runOnce)
-	r.until("done", r.idle)
+	r.until("done", r.taken)
 	got := r.close()
 
 	acq := got["la1.acq"]
@@ -245,7 +252,7 @@ func TestLaSettingsAndRuns(t *testing.T) {
 	if a.applied.rate != 2_000_000 || a.set.rate != 1_000_000 {
 		t.Errorf("during a capture: applied %d, set %d", a.applied.rate, a.set.rate)
 	}
-	r.until("done", r.idle)
+	r.until("done", r.taken)
 	if a.applied.rate != 1_000_000 {
 		t.Errorf("after it: applied %d", a.applied.rate)
 	}
@@ -368,5 +375,77 @@ func TestLaViewDropped(t *testing.T) {
 	l := &loop{rackHub: hub}
 	if l.laShow(&laInst{}, &laView{recs: make([]byte, lvBytes)}) {
 		t.Error("a picture was sent into a buffer with no room for it")
+	}
+}
+
+// What is decoded is recorded a stream a decoder, each record where its first
+// edge is, and one that cannot be read at the rate says so and spoils nothing.
+func TestLaDecoded(t *testing.T) {
+	r := newLaRig(t, "la1=sim:uart:115200:hey+lin:19200:23#0102+can:500k:123#DEADBEEF;18FF1234#R,rate=4M,length=30ms,"+
+		"decode=uart:d0:115200+lin:d1:19200+can:d2:500k+uart:d3:2M")
+	r.set("capture", "run", runOnce)
+	r.until("done", r.taken)
+	view := r.in.la.view
+	got := r.close()
+
+	edges := map[string]map[int64]bool{"d0": {}, "d1": {}, "d2": {}}
+	prev := map[string]any{}
+	for _, x := range got["la1.logic"] {
+		for d, at := range edges {
+			if prev[d] == true && x.v[d] == false {
+				at[x.t] = true
+			}
+			prev[d] = x.v[d]
+		}
+	}
+	total := 0
+	for _, tc := range []struct {
+		stream string
+		check  func(i int, v map[string]any) bool
+		least  int
+		length float64
+	}{
+		{"la1.d0.uart", func(i int, v map[string]any) bool {
+			return v["value"] == uint64("hey"[i%3]) && v["unsure"] == false
+		}, 80, 10 / 115200.0},
+		{"la1.d1.lin", func(_ int, v map[string]any) bool {
+			return v["id"] == uint64(0x23) && v["len"] == uint64(2) && v["enhanced"] == true && string(v["data"].([]byte)[:2]) == "\x01\x02"
+		}, 5, 64 / 19200.0},
+		{"la1.d2.can", func(i int, v map[string]any) bool {
+			if i%2 == 1 {
+				return v["id"] == uint64(0x18ff1234) && v["ext"] == true && v["rtr"] == true && v["len"] == uint64(0)
+			}
+			return v["id"] == uint64(0x123) && v["ack"] == true && v["dlc"] == uint64(4) && string(v["data"].([]byte)[:4]) == "\xde\xad\xbe\xef"
+		}, 100, 0},
+	} {
+		recs := got[tc.stream]
+		total += len(recs)
+		if len(recs) < tc.least {
+			t.Errorf("%s has %d records", tc.stream, len(recs))
+		}
+		for i, x := range recs {
+			if !tc.check(i, x.v) || x.v["fault"] != uint64(0) {
+				t.Errorf("%s record %d: %v", tc.stream, i, x.v)
+				break
+			}
+			if !edges[tc.stream[4:6]][x.t] {
+				t.Errorf("%s record %d is not at a falling edge", tc.stream, i)
+				break
+			}
+			if l := x.v["length"].(float64); tc.length > 0 && math.Abs(l-tc.length) > 1e-6 {
+				t.Errorf("%s record %d is %v s long, not %v", tc.stream, i, l, tc.length)
+				break
+			}
+		}
+	}
+	a := got["la1.acq"][0]
+	if a.v["decoded"] != uint64(total) || len(got["la1.d3.uart"]) != 0 {
+		t.Errorf("%d were decoded, and the account says %v", total, a.v["decoded"])
+	}
+	if s := view.acq.Params["decoded"]; !strings.Contains(s, "d3.uart not decoded: 4 MS/s is 2 samples a bit") || !strings.HasPrefix(s, "d0.uart ") {
+		t.Errorf("the run says %q", s)
+	}
+	if len(view.notes) != total*lnBytes || !strings.HasPrefix(string(view.notes[lnText:]), "h 68\x00") {
+		t.Errorf("%d bytes of notes for %d", len(view.notes), total)
 	}
 }

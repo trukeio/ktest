@@ -22,6 +22,63 @@ export interface Picture {
   /** The place of time 0 on the recording's timeline, in seconds. */
   at: number;
   params: Record<string, string>;
+  /** What was decoded from it, by input, in order. */
+  notes: Note[][];
+}
+
+/** A Note is what a decoder read on a stretch of an input. */
+export interface Note {
+  from: number;
+  to: number;
+  /** The most telling word comes first, for where there is room for no more. */
+  text: string;
+  /** It could not be read, or was wrong. */
+  fault: boolean;
+  /** It may not be where a character starts. */
+  unsure: boolean;
+}
+
+/** Notes are those of one capture, which come before its picture. */
+export interface Notes {
+  of: string;
+  run: number;
+  notes: Note[][];
+}
+
+/** addNotes decodes a batch of notes, after those there are if they are of the same capture. */
+export function addNotes(b: Batch, had?: Notes): Notes | undefined {
+  const s = b.schema;
+  const [iLen, iInput, iFault, iUnsure, iText] = ["length", "input", "fault", "unsure", "text"].map((n) =>
+    s.fields.findIndex((f) => f.name === n));
+  const first = Number(b.run?.params["first"]);
+  if (iLen < 0 || iInput < 0 || iText < 0 || !Number.isFinite(first)) return undefined;
+  const of = s.meta["of"] ?? "";
+  const out = had && had.of === of && had.run === b.runId ? had : { of, run: b.runId, notes: [] };
+  const tick = Number(s.axisScale) * 10 ** s.axisExp;
+  for (let i = 0; i < b.count; i++) {
+    // The batch's base is the capture's first sample.
+    const from = first + Number(b.raw(i, s.axisField)) * tick;
+    (out.notes[Number(b.value(i, iInput))] ??= []).push({
+      from,
+      to: from + Number(b.value(i, iLen)) * 1e-9,
+      text: String(b.value(i, iText) ?? ""),
+      fault: b.value(i, iFault) === true,
+      unsure: b.value(i, iUnsure) === true,
+    });
+  }
+  return out;
+}
+
+/** noteAt is the first of an input's notes that ends after x: the one there, or the next. */
+export function noteAt(notes: Note[], x: number): number {
+  let lo = 0;
+  let hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (notes[mid].to <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** pictureOf decodes a view batch; undefined for one that is not what it says. */
@@ -49,7 +106,7 @@ export function pictureOf(b: Batch): Picture | undefined {
   }
   return {
     of: s.meta["of"] ?? "", run: b.runId, t, bits, busy, last,
-    triggered: params["triggered"] === "true", at: b.seconds(0) - first, params,
+    triggered: params["triggered"] === "true", at: b.seconds(0) - first, params, notes: [],
   };
 }
 

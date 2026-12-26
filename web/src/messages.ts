@@ -31,6 +31,8 @@ export interface InstrumentInfo {
   /** A logic analyzer's inputs: how many, and what they are wired to. */
   lanes?: number;
   names?: string[];
+  /** And what is decoded from them: uart:d0:115200:8N1. */
+  decoders?: string[];
 }
 
 export type Latest = number | string | boolean;

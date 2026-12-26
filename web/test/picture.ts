@@ -8,19 +8,25 @@
 
 import { readFileSync } from "node:fs";
 import { Reader } from "../src/logb/reader.ts";
-import { BUSY, duration, measure, pictureOf, segments, stateAt, step, type Picture } from "../src/picture.ts";
+import { BUSY, addNotes, duration, measure, noteAt, pictureOf, segments, stateAt, step, type Notes, type Picture } from "../src/picture.ts";
 
 const fail = (what: string): never => {
   console.error(what);
   process.exit(1);
 };
 
+let notes: Notes | undefined;
 const r = new Reader({
   data(b) {
+    if (b.schema.meta["kind"] === "logic-notes") {
+      notes = addNotes(b, notes);
+      return;
+    }
     const p = pictureOf(b);
     if (p) {
       console.log(JSON.stringify({
         of: p.of, run: p.run, t: [...p.t], bits: [...p.bits], busy: [...p.busy], last: p.last, triggered: p.triggered, at: p.at,
+        notes: notes?.run === p.run ? notes?.notes[3] : null,
       }));
     }
   },
@@ -43,7 +49,7 @@ for (let round = 0; round < 400; round++) {
     bits[i] = Math.floor(rnd() * 4);
     busy[i] = rnd() < 0.1 ? 1 : 0;
   }
-  const p: Picture = { of: "la1", run: 1, t, bits, busy, last: at, triggered: true, at: 0, params: {} };
+  const p: Picture = { of: "la1", run: 1, t, bits, busy, last: at, triggered: true, at: 0, params: {}, notes: [] };
   const all = at - t[0];
   const from = t[0] - 0.1 * all + rnd() * all;
   const to = from + all * (0.001 + rnd());
@@ -88,6 +94,11 @@ for (let round = 0; round < 400; round++) {
     const clean = wantFrom !== undefined && wantTo !== undefined && edges.length > 1 && stateAt(p, ch, edges[1]) === state;
     if (m.period !== (clean ? t[edges[1]] - t[i0] : undefined)) fail(`round ${round}: period ${m.period}`);
   }
+}
+
+const some = [[1, 2], [2, 3], [5, 6]].map(([from, to]) => ({ from, to, text: "", fault: false, unsure: false }));
+for (const [x, want] of [[0, 0], [1.5, 0], [2, 1], [4, 2], [5.5, 2], [6, 3]]) {
+  if (noteAt(some, x) !== want) fail(`noteAt(${x}) is ${noteAt(some, x)}, want ${want}`);
 }
 
 for (const [x, res, want] of [

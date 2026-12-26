@@ -172,6 +172,7 @@
 //
 //	ktestd -la la1=usb,rate=24M,names=tx+rx can0
 //	ktestd -la la1=sim:uart:115200:hello+square:1000 vcan0
+//	ktestd -la la1=usb,rate=8M,decode=uart:d0:115200+lin:d1:19200+can:d2:500k can0
 //	curl ... -X PUT -d '{"value":4}' http://ktest/channels/la1.trigger.d0.set
 //	curl ... -X PUT -d '{"value":1}' http://ktest/channels/la1.capture.run.set
 //
@@ -337,7 +338,8 @@ func main() {
 		"\tfull names the channels whose every sample goes into the recording, and every channel gets the envelope; repeatable")
 	flag.Var(&dmms, "dmm", "a FNIRSI TMP-610S multimeter to drive, on its USB serial port: name=/dev/ttyACM0; repeatable")
 	flag.Var(&las, "la", "a logic analyzer to drive, an FX2 board on USB or a simulator:\n"+
-		"\tname=usb[:port]|sim:signal[+signal...][,wide][,rate=1M][,pre=0s][,length=100ms][,names=tx+rx]; repeatable")
+		"\tname=usb[:port]|sim:signal[+signal...][,wide][,rate=1M][,pre=0s][,length=100ms][,names=tx+rx]\n"+
+		"\t[,decode=uart:d0:115200[:8N1]+lin:d1:19200+can:d2:500k[/2M]]; repeatable")
 	laFirmware := flag.String("la-firmware", la.DefaultFirmware, "sigrok's fx2lafw image, loaded into a logic analyzer board that has none")
 	flag.Usage = usage
 	flag.Parse()

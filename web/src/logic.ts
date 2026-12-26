@@ -8,16 +8,19 @@
 //
 // The capture is the rack's picture of it (picture.ts). The wheel zooms about
 // the pointer, dragging moves along, a double click shows it whole, and an
-// input under the pointer is measured.
+// input under the pointer is measured. An input something is decoded from has a
+// taller lane, with what was read written under its trace.
 
 import { LitElement, html, nothing } from "lit";
 import type { Store } from "./store.ts";
 import type { Control } from "./control.ts";
 import { format, type Drawable } from "./widgets.ts";
-import { BUSY, HIGH, duration, measure, segments, step, type Picture } from "./picture.ts";
+import { BUSY, HIGH, duration, measure, noteAt, segments, step, type Note, type Picture } from "./picture.ts";
 
 const LANES = ["#76b7b2", "#f28e2b", "#59a14f", "#edc948", "#4e79a7", "#b07aa1", "#e15759", "#9aa4b2"];
 const AXIS = 20; // the height of the time axis under the lanes, in pixels; style.css has it too
+
+const STRIP: number = 0.8; // what a decoded input's lane has besides, as a part of a lane
 
 const CONDITIONS = [
   { value: 0, label: "–", title: "no part in the trigger" },
@@ -43,11 +46,12 @@ const ENDS: Record<string, string> = {
 type Setting = "rate" | "length" | "pre";
 
 export class LogicElement extends LitElement implements Drawable {
-  static properties = { channel: { type: String }, label: { type: String }, lanes: { type: Number }, names: { type: Array } };
+  static properties = { channel: { type: String }, label: { type: String }, lanes: { type: Number }, names: { type: Array }, decoders: { type: Array } };
   declare channel: string;
   declare label: string;
   declare lanes: number;
   declare names: string[];
+  declare decoders: string[];
   declare store: Store;
   declare control: Control;
 
@@ -64,6 +68,15 @@ export class LogicElement extends LitElement implements Drawable {
     super();
     this.lanes = 8;
     this.names = [];
+    this.decoders = [];
+  }
+
+  /** decoded is what is decoded from an input: "uart 115200:8N1", or nothing. */
+  private decoded(ch: number): string {
+    return this.decoders
+      .filter((d) => d.split(":")[1] === `d${ch}`)
+      .map((d) => d.replace(/:d\d+:/, " "))
+      .join(", ");
   }
 
   createRenderRoot() {
@@ -90,7 +103,9 @@ export class LogicElement extends LitElement implements Drawable {
         <div class="lanes">
           ${Array.from({ length: this.lanes }, (_, ch) => {
             const name = this.names[ch];
-            return html`<div class="lane" title=${`input ${ch}${name ? `: ${name}` : ""}`}>
+            const what = this.decoded(ch);
+            return html`<div class="lane" style=${what ? `flex-grow: ${1 + STRIP}` : ""}
+              title=${`input ${ch}${name ? `: ${name}` : ""}${what ? `, ${what}` : ""}`}>
               <span class="name" style="color:${LANES[ch % 8]}">${name || `d${ch}`}</span>
               ${name ? html`<span class="ch">d${ch}</span>` : nothing}
               <select class="cond" data-ch=${ch} aria-label=${`trigger on input ${ch}`}
@@ -223,6 +238,7 @@ export class LogicElement extends LitElement implements Drawable {
     const info = this.store.instruments.get(this.channel);
     if (info?.lanes && info.lanes !== this.lanes) this.lanes = info.lanes;
     if (info?.names && info.names !== this.names) this.names = info.names;
+    if (info?.decoders && info.decoders !== this.decoders) this.decoders = info.decoders;
     const p = this.store.pictures.get(this.channel);
     if (p !== this.shown) {
       // A capture that does not reach what was being looked at is shown whole.
@@ -304,6 +320,11 @@ export class LogicElement extends LitElement implements Drawable {
     const cut = ENDS[p.params["end"] ?? ""];
     if (cut) parts.push(cut);
     if (Number(p.params["changes"]) > p.t.length) parts.push("busy stretches are merged here, not in the recording");
+    if (p.params["decoded"]) {
+      parts.push(p.params["decoded"]);
+      const n = p.notes.reduce((sum, x) => sum + x.length, 0);
+      if (Number(p.params["notes"]) > n) parts.push(`the first ${n} of them are shown`);
+    }
     parts.push(`${p.triggered ? "trigger" : "start"} at ${p.at.toFixed(6)} s, or up to ${duration(Number(p.params["uncertainty"]), 1e-6)} before`);
     return parts.join(" · ");
   }
@@ -328,7 +349,7 @@ export class LogicElement extends LitElement implements Drawable {
     if (!p || !v || w < 10 || h < AXIS + 10) return;
     const { from, to } = v;
     const x = (t: number) => ((t - from) / (to - from)) * w;
-    const lane = (h - AXIS) / this.lanes;
+    const lanes = this.layout(h);
 
     // The time axis, from the trigger.
     ctx.font = "11px system-ui, sans-serif";
@@ -350,8 +371,9 @@ export class LogicElement extends LitElement implements Drawable {
     }
 
     for (let ch = 0; ch < this.lanes; ch++) {
-      const top = Math.round(ch * lane + lane * 0.2) + 0.5;
-      const bottom = Math.round((ch + 1) * lane - lane * 0.14) + 0.5;
+      const { top: at, height: lane, strip } = lanes[ch];
+      const top = Math.round(at + lane * 0.2) + 0.5;
+      const bottom = Math.round(at + lane - lane * 0.14) + 0.5;
       ctx.strokeStyle = ctx.fillStyle = LANES[ch % 8];
       ctx.beginPath();
       let prev: { b: number; y?: number } | undefined;
@@ -370,6 +392,7 @@ export class LogicElement extends LitElement implements Drawable {
         prev = { b: s.b, y };
       }
       ctx.stroke();
+      if (strip > 0) this.write(ctx, p.notes[ch] ?? [], v, w, at + lane, strip - 3);
     }
 
     if (p.triggered && from <= 0 && to >= 0) {
@@ -382,11 +405,53 @@ export class LogicElement extends LitElement implements Drawable {
       ctx.stroke();
       ctx.restore();
     }
-    if (this.pointer && !this.dragged) this.probe(ctx, p, v, w, h, lane);
+    if (this.pointer && !this.dragged) this.probe(ctx, p, v, w, h, lanes);
+  }
+
+  /** layout is where each lane is: its trace, and under it the strip for what was decoded. */
+  private layout(h: number): { top: number; height: number; strip: number }[] {
+    const extra = Array.from({ length: this.lanes }, (_, ch) => (this.decoded(ch) ? STRIP : 0));
+    const unit = (h - AXIS) / extra.reduce((sum, x) => sum + 1 + x, 0);
+    let top = 0;
+    return extra.map((x) => {
+      const l = { top, height: unit, strip: x * unit };
+      top += (1 + x) * unit;
+      return l;
+    });
+  }
+
+  // write draws what was decoded from an input: a box over the time it took,
+  // with as much of the text as there is room for.
+  private write(ctx: CanvasRenderingContext2D, notes: Note[], v: { from: number; to: number }, w: number, top: number, height: number) {
+    const px = w / (v.to - v.from);
+    ctx.save();
+    ctx.textAlign = "center";
+    let free = -Infinity; // up to where it is drawn already
+    for (let i = noteAt(notes, v.from); i < notes.length && notes[i].from < v.to; i++) {
+      const n = notes[i];
+      const a = Math.max(0, (n.from - v.from) * px);
+      const b = Math.min(w, (n.to - v.from) * px);
+      // Those too close together to tell apart make one block, a pixel at a
+      // time; a fault among them still shows.
+      if (b < free && !n.fault) continue;
+      const wide = Math.max(1, b - a);
+      free = a + wide;
+      ctx.fillStyle = n.fault ? "#e15759" : "#4e79a7";
+      ctx.globalAlpha = n.unsure ? 0.25 : 0.55;
+      ctx.fillRect(a, top, Math.max(1, wide - (wide > 3 ? 1 : 0)), height);
+      ctx.globalAlpha = 1;
+      if (wide < 8 || height < 9) continue;
+      const text = [n.text, n.text.split(" ")[0]].find((t) => ctx.measureText(t).width <= wide - 6);
+      if (!text) continue;
+      ctx.fillStyle = "#d8dee9";
+      ctx.fillText(text, (a + b) / 2, top + height / 2 + 0.5);
+    }
+    ctx.restore();
   }
 
   // probe draws the pointer's time, and measures the input under it.
-  private probe(ctx: CanvasRenderingContext2D, p: Picture, v: { from: number; to: number }, w: number, h: number, lane: number) {
+  private probe(ctx: CanvasRenderingContext2D, p: Picture, v: { from: number; to: number }, w: number, h: number,
+    lanes: { top: number; height: number; strip: number }[]) {
     const { x, y } = this.pointer!;
     const span = v.to - v.from;
     const t = v.from + (x / w) * span;
@@ -396,9 +461,13 @@ export class LogicElement extends LitElement implements Drawable {
     ctx.lineTo(x, h - AXIS);
     ctx.stroke();
     const parts = [duration(t, span / w)];
-    const ch = Math.floor(y / lane);
-    const m = ch >= 0 && ch < this.lanes ? measure(p, ch, t) : undefined;
-    if (m) {
+    const ch = lanes.findIndex((l) => y >= l.top && y < l.top + l.height + l.strip);
+    const m = ch >= 0 ? measure(p, ch, t) : undefined;
+    const notes = p.notes[ch] ?? [];
+    const note = notes[noteAt(notes, t)];
+    if (ch >= 0 && y >= lanes[ch].top + lanes[ch].height) {
+      if (note && note.from <= t) parts.push(note.text, `takes ${duration(note.to - note.from)}`);
+    } else if (m) {
       const name = this.names[ch] || `d${ch}`;
       parts.push(`${name} ${m.state === BUSY ? "busy" : m.state === HIGH ? "high" : "low"}`);
       if (m.from !== undefined && m.to !== undefined) {

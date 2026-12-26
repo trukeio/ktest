@@ -37,3 +37,31 @@ func TestCompareLa(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareDecoded(t *testing.T) {
+	good := func() (map[string]map[uint32]*laRun, []laAcq) {
+		return map[string]map[uint32]*laRun{
+				"la1.d0.uart": {7: {n: 4, first: 1_000, last: 9_000}},
+				"la1.d1.can":  {7: {n: 2, first: 2_000, last: 10_000}},
+			}, []laAcq{
+				{t: 3_000, run: 7, event: 1, decoded: 6, first: -2e-6, last: 7e-6},
+				{t: 20_000, run: 8, event: 1, last: 5e-6},
+			}
+	}
+	d, acqs := good()
+	if n, err := compareDecoded("la1", d, acqs); n != 6 || err != nil {
+		t.Errorf("a faithful recording: %d, %v", n, err)
+	}
+	for want, plant := range map[string]func(map[string]map[uint32]*laRun){
+		"5 decoded items":     func(d map[string]map[uint32]*laRun) { d["la1.d0.uart"][7].n-- },
+		"4 decoded items":     func(d map[string]map[uint32]*laRun) { delete(d, "la1.d1.can") },
+		"outside the capture": func(d map[string]map[uint32]*laRun) { d["la1.d1.can"][7].last += 100 },
+		"item 1 begins":       func(d map[string]map[uint32]*laRun) { d["la1.d0.uart"][7].fault = "item 1 begins before" },
+	} {
+		d, acqs := good()
+		plant(d)
+		if _, err := compareDecoded("la1", d, acqs); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("planted %q: %v", want, err)
+		}
+	}
+}

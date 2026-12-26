@@ -226,6 +226,15 @@ func main() {
 		}
 		fmt.Printf("logbcheck: %d captures of %s have the changes their accounts say, where they say, "+
 			"each after the last and each a change\n", n, name)
+		items, err := compareDecoded(name, rec.laDecoded[name], rec.laAcqs[name])
+		if err != nil {
+			fail(err)
+		}
+		if items == 0 {
+			continue
+		}
+		fmt.Printf("logbcheck: %d characters and frames decoded from them are as many as the accounts say, "+
+			"in order and inside their captures\n", items)
 	}
 	if *judge {
 		n, err := compareJudged(flag.Arg(0), *verbose)
@@ -389,8 +398,9 @@ type recording struct {
 	scopeSteps    map[string][]segSteps
 	laRuns        map[string]map[uint32]*laRun // a logic analyzer's captures, by instrument and run
 	laAcqs        map[string][]laAcq
-	panel         []panelRec // rack.panel: the rack's panel saves
-	panelAttach   []byte     // the panel.json the recording ends with; nil for none
+	laDecoded     map[string]map[string]map[uint32]*laRun // what decoders read, by instrument, stream and run
+	panel         []panelRec                              // rack.panel: the rack's panel saves
+	panelAttach   []byte                                  // the panel.json the recording ends with; nil for none
 	meta          map[string]string
 }
 
@@ -524,7 +534,8 @@ func readLogb(path string) (*recording, error) {
 	out := &recording{cyclic: map[string][]cycRec{}, controls: map[string][]ctlRec{}, psu: map[string][]psuRec{},
 		scopeAcqs: map[string][]scopeAcq{}, scopeSamples: map[string]map[uint32]scopeSamples{},
 		scopeSettings: map[string][]scopeSetting{}, scopeSteps: map[string][]segSteps{},
-		laRuns: map[string]map[uint32]*laRun{}, laAcqs: map[string][]laAcq{}}
+		laRuns: map[string]map[uint32]*laRun{}, laAcqs: map[string][]laAcq{},
+		laDecoded: map[string]map[string]map[uint32]*laRun{}}
 	// Which segment each batch fell in, so that §5.2's rule — a change of
 	// axis_step opens a segment — can be checked against the file rather than
 	// taken on trust. The reader rebinds every stream id at a SYNC, so a schema
@@ -569,6 +580,18 @@ func readLogb(path string) (*recording, error) {
 				out.laRuns[inst] = map[uint32]*laRun{}
 			}
 			if err := readLaLogic(b, out.laRuns[inst]); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			continue
+		}
+		if inst, _, ok := strings.Cut(name, "."); ok && isDecoded(b.Schema) {
+			if out.laDecoded[inst] == nil {
+				out.laDecoded[inst] = map[string]map[uint32]*laRun{}
+			}
+			if out.laDecoded[inst][name] == nil {
+				out.laDecoded[inst][name] = map[uint32]*laRun{}
+			}
+			if err := readLaDecoded(b, out.laDecoded[inst][name]); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 			continue

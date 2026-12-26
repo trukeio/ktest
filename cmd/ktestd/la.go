@@ -14,6 +14,7 @@ import (
 	"github.com/trukeio/logb"
 
 	"github.com/trukeio/ktest/la"
+	ladecode "github.com/trukeio/ktest/la/decode"
 	"github.com/trukeio/ktest/record"
 )
 
@@ -62,6 +63,8 @@ type laSpec struct {
 	// names are what the inputs are wired to, from channel 0, for a reader of
 	// the recording. The channels stay d0, d1, ...: §4's names do not move.
 	names []string
+	// decoders are what is read from every capture.
+	decoders []ladecode.Decoder
 }
 
 func (s laSpec) channels() int { return la.Config{Wide: s.wide}.Channels() }
@@ -116,6 +119,7 @@ func (f *laFlags) Set(v string) error {
 	default:
 		return fmt.Errorf("logic analyzer %s: %q: want usb, usb:port or sim:signals", name, parts[0])
 	}
+	decoders := ""
 	for _, p := range parts[1:] {
 		key, val, _ := strings.Cut(p, "=")
 		var err error
@@ -133,6 +137,11 @@ func (f *laFlags) Set(v string) error {
 			sp.init.length, err = time.ParseDuration(val)
 		case "names":
 			sp.names = strings.Split(val, "+")
+		case "decode":
+			decoders = val
+			if val == "" {
+				err = errors.New("it names no decoder")
+			}
 		default:
 			err = errors.New("no such option")
 		}
@@ -145,6 +154,12 @@ func (f *laFlags) Set(v string) error {
 	}
 	if n := max(len(sp.names), len(sp.sigs)); n > sp.channels() {
 		return fmt.Errorf("logic analyzer %s: %d inputs named, and it has %d", name, n, sp.channels())
+	}
+	if decoders != "" { // last, since wide may come after it
+		var err error
+		if sp.decoders, err = parseDecoders(decoders, sp.channels()); err != nil {
+			return fmt.Errorf("logic analyzer %s: %s", name, strings.TrimPrefix(err.Error(), "decode: "))
+		}
 	}
 	*f = append(*f, sp)
 	return nil
@@ -298,7 +313,7 @@ const (
 	leDisconnected
 	leState // the settings in force and what the analyzer is doing
 	leBegin // a capture follows: its run
-	leChunk // some of its changes
+	leChunk // some of its changes, or of what a decoder made of them
 	leEnd   // and its account; a capture that kept nothing has only this
 )
 
@@ -317,8 +332,10 @@ type laEvent struct {
 	params map[string]string
 	base   time.Time
 	recs   []byte
+	dec    int // with leChunk: whose they are, a decoder from 1 on or 0 for the changes
 	acq    laAcq
 	view   []byte // with leEnd: the rack's picture
+	notes  []byte // and what is written on it
 
 	idn string
 	err error
@@ -331,6 +348,7 @@ type laAcq struct {
 	triggered   bool
 	haveDrift   bool
 	changes     uint32
+	decoded     uint32
 	samples     uint64
 	rate        float64
 	first, last time.Duration // from the record's time
@@ -644,6 +662,9 @@ func (d *laDriver) deliver(c *la.Capture, runID uint32, emit func(laEvent) bool)
 	if c.HaveDrift {
 		params["drift_ppm"] = g(math.Round(c.Drift*10) / 10)
 	}
+	dec := laDecode(c, ts, d.spec.decoders)
+	dec.params(params)
+	a.decoded = dec.total
 	if !emit(laEvent{kind: leBegin, t: ref, runID: runID, params: params}) {
 		return
 	}
@@ -667,7 +688,18 @@ func (d *laDriver) deliver(c *la.Capture, runID uint32, emit func(laEvent) bool)
 	if !emit(laEvent{kind: leChunk, runID: runID, base: base, recs: recs}) {
 		return
 	}
-	emit(laEvent{kind: leEnd, t: ref, base: base, runID: runID, params: params, acq: a, view: laViewOf(c, ts, laViewMax)})
+	for k, recs := range dec.recs {
+		size := laChunk * laDecodedBytes(d.spec.decoders[k].Protocol)
+		for len(recs) > 0 {
+			n := min(size, len(recs))
+			if !emit(laEvent{kind: leChunk, runID: runID, base: base, recs: recs[:n], dec: k + 1}) {
+				return
+			}
+			recs = recs[n:]
+		}
+	}
+	emit(laEvent{kind: leEnd, t: ref, base: base, runID: runID, params: params, acq: a,
+		view: laViewOf(c, ts, laViewMax), notes: dec.notes})
 }
 
 // laInst is a logic analyzer as the loop records it.
@@ -675,8 +707,9 @@ type laInst struct {
 	drv                   *laDriver
 	capture, trigger, acq *teeStream
 	logic                 *record.Batch
-	viewStream            *record.Batch
-	view                  *laView // the last capture's, nil before the first
+	viewStream, notes     *record.Batch
+	decoded               []*record.Batch // by decoder
+	view                  *laView         // the last capture's, nil before the first
 
 	set      laSettings
 	setRun   uint8
@@ -704,8 +737,20 @@ func newLaInst(w *tee, d *laDriver) (*inst, error) {
 	if li.logic, err = w.NewBatch(laLogicSchema(d.name, n, d.spec.names)); err != nil {
 		return nil, err
 	}
-	if li.viewStream, err = w.NewRackBatch(laViewSchema(d.name, n, d.spec.names)); err != nil {
+	for _, dec := range d.spec.decoders {
+		b, err := w.NewBatch(laDecodedSchema(d.name, dec))
+		if err != nil {
+			return nil, err
+		}
+		li.decoded = append(li.decoded, b)
+	}
+	if li.viewStream, err = w.NewRackBatch(laViewSchema(d.name, n, d.spec.names, d.spec.decoders)); err != nil {
 		return nil, err
+	}
+	if len(d.spec.decoders) > 0 {
+		if li.notes, err = w.NewRackBatch(laNotesSchema(d.name)); err != nil {
+			return nil, err
+		}
 	}
 	return &inst{name: d.name, la: li}, nil
 }
@@ -812,7 +857,8 @@ func laTriggerSchema(name string, channels int) *logb.Schema {
 }
 
 // The account of a capture: t 0-7, run 8-11, event 12, end 13, flags 14
-// (triggered bit 0, drift.known bit 1, dropped bit 2), changes 16-19, samples 24-31, then
+// (triggered bit 0, drift.known bit 1, dropped bit 2), changes 16-19, decoded 20-23,
+// samples 24-31, then
 // doubles, then the error.
 const (
 	lqRun        = 8
@@ -820,6 +866,7 @@ const (
 	lqEnd        = 13
 	lqFlags      = 14
 	lqChanges    = 16
+	lqDecoded    = 20
 	lqSamples    = 24
 	lqRate       = 32
 	lqFirst      = 40
@@ -845,6 +892,7 @@ func laAcqSchema(name string) *logb.Schema {
 		bit("drift.known", lqFlags, 1, "it was long enough to measure the board's clock"),
 		bit("dropped", lqFlags, 2, "the rack's stream could not keep up and did not get its picture; this recording has it all the same"),
 		u32("changes", lqChanges, "changes in it, not counting the first record, which is the inputs at its start"),
+		u32("decoded", lqDecoded, "what the decoders read from it, characters and frames together, in the streams of their own"),
 		{Name: "samples", BitOffset: 8 * lqSamples, BitWidth: 64, Type: logb.TypeUint, Desc: "samples it covers"},
 		f64("rate", lqRate, "Hz", "the nominal samples a second"),
 		f64("first", lqFirst, "s", "where its first sample lies from this record's time; negative before a trigger"),
@@ -969,11 +1017,15 @@ func (l *loop) laEvent(e laEvent) {
 		a.index++
 		err = l.w.BeginAcq(e.t, &record.Acq{RunID: e.runID, Index: a.index, Params: e.params}, false)
 	case leChunk:
-		err = l.w.WriteBatch(e.base, a.logic, e.runID, e.recs)
+		to := a.logic
+		if e.dec > 0 {
+			to = a.decoded[e.dec-1]
+		}
+		err = l.w.WriteBatch(e.base, to, e.runID, e.recs)
 	case leEnd:
 		if e.runID != 0 {
 			l.w.EndAcq(e.runID, false)
-			a.view = &laView{t: e.t, base: e.base, recs: e.view,
+			a.view = &laView{t: e.t, base: e.base, recs: e.view, notes: e.notes,
 				acq: &record.Acq{RunID: e.runID, Index: a.index, Params: e.params}}
 			e.acq.dropped = !l.laShow(a, a.view)
 		}
@@ -1045,6 +1097,7 @@ func (l *loop) laAcqRecord(in *inst, t time.Time, run uint32, a laAcq) {
 			rec[lqFlags] |= 4
 		}
 		le.PutUint32(rec[lqChanges:], a.changes)
+		le.PutUint32(rec[lqDecoded:], a.decoded)
 		le.PutUint64(rec[lqSamples:], a.samples)
 		for i, v := range []float64{a.rate, a.first.Seconds(), a.last.Seconds(), a.uncertainty.Seconds(), a.drift} {
 			le.PutUint64(rec[lqRate+8*i:], math.Float64bits(v))

@@ -39,7 +39,9 @@ func UART(baud uint64, text string) Signal {
 	}
 }
 
-// ParseSignal reads a signal: 0, 1, square:1000 or uart:115200:text.
+// ParseSignal reads a signal: 0, 1, square:1000, uart:115200:text,
+// lin:19200:23#0102 or can:500k:123#DEADBEEF;12345678#01, whose frames are
+// written as ParseCANFrame reads them.
 func ParseSignal(s string) (Signal, error) {
 	kind, arg, _ := strings.Cut(s, ":")
 	switch kind {
@@ -51,11 +53,13 @@ func ParseSignal(s string) (Signal, error) {
 		}
 	case "uart":
 		b, text, _ := strings.Cut(arg, ":")
-		if baud, err := strconv.ParseUint(b, 10, 32); err == nil && baud > 0 && text != "" {
+		if baud, err := ParseRate(b); err == nil && baud > 0 && text != "" {
 			return UART(baud, text), nil
 		}
+	case "lin", "can":
+		return parseBus(kind, arg)
 	}
-	return nil, fmt.Errorf("la: signal %q: want 0, 1, square:hz or uart:baud:text", s)
+	return nil, fmt.Errorf("la: signal %q: want 0, 1, square:hz, uart:baud:text, lin:baud:id#data or can:rate:id#data", s)
 }
 
 // A Sim is a simulated analyzer: the signals given, one a channel from 0, the

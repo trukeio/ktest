@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -28,12 +29,86 @@ type laAcq struct {
 	run         uint32
 	event, end  uint64
 	changes     uint64
+	decoded     uint64  // in all its decoders' streams
 	first, last float64 // s, from t
 }
 
 const laRecorded = 1 // <la>.acq's event for a capture that is in the recording
 
 func isLogic(s *logb.Schema) bool { return s.Meta["kind"] == "logic" }
+
+func isDecoded(s *logb.Schema) bool { return s.Meta["kind"] == "logic-decoded" }
+
+// readLaDecoded adds a batch of what a decoder read to its run, whose first and
+// last are then where the first item begins and the last one ends.
+func readLaDecoded(b *logb.Batch, runs map[uint32]*laRun) error {
+	r := runs[b.RunID]
+	if r == nil {
+		r = &laRun{}
+		runs[b.RunID] = r
+	}
+	length := -1
+	for f, fd := range b.Schema.Fields {
+		if fd.Name == "length" {
+			length = f
+		}
+	}
+	if length < 0 {
+		return errors.New("it does not say how long what it read is")
+	}
+	for i := range int(b.Count) {
+		ax, err := b.Axis(i)
+		if err != nil {
+			return err
+		}
+		v, err := b.Value(i, length)
+		if err != nil {
+			return err
+		}
+		secs, _ := v.(float64)
+		t := ax.Ticks()
+		if r.n == 0 {
+			r.first = t
+		} else if t < r.last && r.fault == "" {
+			r.fault = fmt.Sprintf("item %d begins before the one before it ends", r.n)
+		}
+		r.last = t + int64(math.Round(secs*1e9))
+		r.n++
+	}
+	return nil
+}
+
+// compareDecoded checks what an analyzer's decoders read, by decoder: that it
+// is as much as the captures' accounts say, and lies within them.
+func compareDecoded(name string, streams map[string]map[uint32]*laRun, acqs []laAcq) (uint64, error) {
+	var errs []error
+	report := func(format string, a ...any) { errs = append(errs, fmt.Errorf(name+": "+format, a...)) }
+	total := uint64(0)
+	for _, a := range acqs {
+		if a.event != laRecorded {
+			continue
+		}
+		n := uint64(0)
+		for _, s := range slices.Sorted(maps.Keys(streams)) {
+			r := streams[s][a.run]
+			if r == nil {
+				continue
+			}
+			n += r.n
+			if r.fault != "" {
+				report("run %d, %s: %s", a.run, s, r.fault)
+			}
+			if float64(r.first-a.t) < a.first*1e9-1 || float64(r.last-a.t) > a.last*1e9+2 {
+				report("run %d, %s: something was read outside the capture", a.run, s)
+			}
+		}
+		if n != a.decoded {
+			report("run %d has %d decoded items, and its account makes it %d", a.run, n, a.decoded)
+		}
+		total += n
+	}
+	return total, errors.Join(errs...)
+}
 
 // readLaLogic adds a batch of changes to its run.
 func readLaLogic(b *logb.Batch, runs map[uint32]*laRun) error {
@@ -109,6 +184,9 @@ func readLaAcq(b *logb.Batch) ([]laAcq, error) {
 				a.end = u
 			case "changes":
 				a.changes = u
+			case "decoded":
+				a.decoded = u
+				continue // recordings from before there were decoders have none
 			case "first":
 				a.first = x
 			case "last":

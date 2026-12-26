@@ -11,6 +11,7 @@ import (
 	"github.com/trukeio/logb"
 
 	"github.com/trukeio/ktest/la"
+	ladecode "github.com/trukeio/ktest/la/decode"
 	"github.com/trukeio/ktest/record"
 )
 
@@ -35,7 +36,7 @@ const (
 	lvBytes = 12
 )
 
-func laViewSchema(name string, channels int, names []string) *logb.Schema {
+func laViewSchema(name string, channels int, names []string, decoders []ladecode.Decoder) *logb.Schema {
 	u16 := func(name string, at uint32, desc string) logb.Field {
 		return logb.Field{Name: name, BitOffset: 8 * at, BitWidth: 16, Type: logb.TypeUint, Desc: desc}
 	}
@@ -48,6 +49,7 @@ func laViewSchema(name string, channels int, names []string) *logb.Schema {
 		"of":         name,
 		"channels":   strconv.Itoa(channels),
 		"names":      strings.Join(names, " "),
+		"decoders":   decoderSpecs(decoders),
 		"source":     "the changes of a capture, or where there were too many, the stretches they fell in",
 	})
 }
@@ -59,6 +61,9 @@ type laView struct {
 	t    time.Time // the capture's reference: its trigger, or its first sample
 	base time.Time // what the records' times count from
 	recs []byte
+	// notes are what was decoded from it, in the stream before it, so that a
+	// page has them when it draws it.
+	notes []byte
 }
 
 // laViewOf reduces a capture to no more than about limit records.
@@ -105,10 +110,10 @@ func laViewOf(c *la.Capture, ts laTimes, limit int) []byte {
 // (§10.5), and says whether there was.
 func (l *loop) laShow(a *laInst, v *laView) bool {
 	const margin = 1 << 20
-	if l.rackHub != nil && l.rackHub.Room() < len(v.recs)+margin {
+	if l.rackHub != nil && l.rackHub.Room() < len(v.recs)+len(v.notes)+margin {
 		return false
 	}
-	if err := l.w.ShowBatch(v.t, v.acq, v.base, a.viewStream, v.recs); err != nil {
+	if err := l.w.ShowBatches(v.t, v.acq, v.base, rackBatch{a.notes, v.notes}, rackBatch{a.viewStream, v.recs}); err != nil {
 		fatalf("write: %v", err)
 	}
 	return true

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/trukeio/ktest/la"
+	"github.com/trukeio/ktest/la/decode"
 )
 
 func main() {
@@ -35,6 +36,7 @@ func main() {
 	out := flag.String("o", "", "write the capture to this file, as VCD")
 	names := flag.String("names", "", "the channels' names, comma-separated from channel 0")
 	sim := flag.String("sim", "", "capture these simulated signals instead of a board's")
+	dec := flag.String("decode", "", "read buses from the capture and print them: uart:d0:115200,lin:d1:19200,can:d2:500k/2M")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		fatalf("unexpected argument %q", flag.Arg(0))
@@ -70,6 +72,20 @@ func main() {
 	if *trigger != "" {
 		if o.Trigger, err = la.ParseTrigger(*trigger); err != nil {
 			fatalf("%v", err)
+		}
+	}
+
+	var decoders []decode.Decoder
+	if *dec != "" {
+		for _, spec := range strings.Split(*dec, ",") {
+			d, err := decode.Parse(spec)
+			if err == nil {
+				err = d.Check(o.Config)
+			}
+			if err != nil {
+				fatalf("%v", err)
+			}
+			decoders = append(decoders, d)
 		}
 	}
 
@@ -111,6 +127,17 @@ func main() {
 		fatalf("%v", err)
 	}
 	report(c, strings.Split(*names, ","))
+	for _, d := range decoders {
+		zero := c.First
+		if c.Triggered {
+			zero = c.Trigger
+		}
+		for _, it := range d.Decode(c) {
+			// From the trigger, or from the first sample without one.
+			at := (float64(it.From) - float64(zero)) / float64(c.Rate)
+			fmt.Printf("%14.9f  %-8s %s\n", at, d.Name(), d.Text(it))
+		}
+	}
 	if *out != "" {
 		if err := write(c, *out, strings.Split(*names, ",")); err != nil {
 			fatalf("%v", err)

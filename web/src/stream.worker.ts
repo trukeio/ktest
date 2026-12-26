@@ -14,7 +14,7 @@
 
 import { AxisKind, AxisMode, DataType, Reader, type Batch, type Hold, type Schema, type Value } from "./logb/reader.ts";
 import type { Acquisition, ChannelInfo, FromWorker, InstrumentInfo, Latest, Status, ToWorker } from "./messages.ts";
-import { pictureOf, type Picture } from "./picture.ts";
+import { addNotes, pictureOf, type Notes, type Picture } from "./picture.ts";
 
 const port = self as unknown as {
   postMessage(m: FromWorker, transfer?: Transferable[]): void;
@@ -37,6 +37,7 @@ const status: Status = { state: "connecting", detail: "", bytes: 0, refused: 0 }
 // not a series that grows, and drawing a stale one is worse than drawing none.
 const acqs = new Map<string, Acquisition>();
 const pictures = new Map<string, Picture>(); // the same, of logic analyzers
+const notes = new Map<string, Notes>(); // what was decoded from the capture whose picture is next
 
 function numeric(v: Value): number | undefined {
   if (typeof v === "number") return v;
@@ -71,12 +72,14 @@ function note(s: Schema) {
   }
   // Nor is a logic analyzer's picture a channel: its schema says what the
   // instrument's inputs are, before there is a capture to draw.
+  if (s.meta["kind"] === "logic-notes") return;
   if (s.meta["kind"] === "logic-view") {
     const name = s.meta["of"] ?? "";
     const had = instruments.get(name);
     if (!had?.lanes) {
       const names = s.meta["names"] ? s.meta["names"].split(" ") : [];
-      instruments.set(name, { name, kind: had?.kind ?? "la", lanes: Number(s.meta["channels"]) || 8, names });
+      const decoders = s.meta["decoders"] ? s.meta["decoders"].split(" ") : [];
+      instruments.set(name, { name, kind: had?.kind ?? "la", lanes: Number(s.meta["channels"]) || 8, names, decoders });
       channelsChanged = true;
     }
     return;
@@ -162,7 +165,17 @@ function onData(b: Batch) {
   const s = b.schema;
   if (s.meta["kind"] === "logic-view") {
     const p = pictureOf(b);
-    if (p) pictures.set(p.of, p);
+    if (p) {
+      const n = notes.get(p.of);
+      if (n?.run === p.run) p.notes = n.notes;
+      notes.delete(p.of);
+      pictures.set(p.of, p);
+    }
+    return;
+  }
+  if (s.meta["kind"] === "logic-notes") {
+    const n = addNotes(b, notes.get(s.meta["of"] ?? ""));
+    if (n) notes.set(n.of, n);
     return;
   }
   const of = envelopeOf(s);

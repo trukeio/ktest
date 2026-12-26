@@ -1047,7 +1047,7 @@ ktest-logic .lanes {
   max-width: 30%;
 }
 ktest-logic .lane {
-  flex: 1 1 0;
+  flex: 1 1 0; /* and more for one that is decoded, STRIP in logic.ts */
   min-height: 0;
   display: flex;
   align-items: center;
