@@ -975,6 +975,14 @@ func (w *Writer) rotate(t time.Time) error {
 	if t.Sub(w.segStart) < w.cfg.Segment {
 		return nil
 	}
+	return w.Restate(t)
+}
+
+// Restate begins a new segment at t whatever the last one's age, and with it
+// says every held value again. A segment otherwise begins with a write, so a
+// reader that joins a stream where nothing is being written would be left with
+// what was held when the last one began, and not hear of what changed since.
+func (w *Writer) Restate(t time.Time) error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
