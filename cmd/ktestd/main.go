@@ -166,6 +166,28 @@
 // in the mode's unit, 0 for AUTO. Disarming leaves the meter as it is. See
 // package dmm.
 //
+// -la captures digital signals with a Cypress FX2 logic analyzer board, 8
+// channels at up to 24 MS/s or 16 at up to 12, or with a simulator. Each is an
+// instrument with its own lease and arming:
+//
+//	ktestd -la la1=usb,rate=24M,names=tx+rx can0
+//	ktestd -la la1=sim:uart:115200:hello+square:1000 vcan0
+//	curl ... -X PUT -d '{"value":4}' http://ktest/channels/la1.trigger.d0.set
+//	curl ... -X PUT -d '{"value":1}' http://ktest/channels/la1.capture.run.set
+//
+// It captures when asked: run 1 is one capture, 2 one after another, 0 stop.
+// The settings are <la>.capture.rate, .pre and .length, and a condition for
+// each channel, <la>.trigger.d<N>: 0 none, 1 low, 2 high, 3 rises, 4 falls, 5
+// either. All of them must be met at one sample. A setting changed during a
+// capture is applied to the next. Disarming leaves a capture running, as it
+// leaves a scope's.
+//
+// <la>.logic holds the captures, in the recording alone: the inputs at the
+// start of each and at every change after it, a run a capture. <la>.acq has a
+// record for each, with how far off its place on the timeline may be, since
+// the board stamps nothing. The board needs sigrok's firmware (-la-firmware).
+// See package la.
+//
 // # Access
 //
 // Two listeners carry the control plane. The Unix socket, created 0660, is the
@@ -247,6 +269,7 @@ import (
 	"github.com/trukeio/ktest/can"
 	"github.com/trukeio/ktest/channel"
 	"github.com/trukeio/ktest/contract"
+	"github.com/trukeio/ktest/la"
 	"github.com/trukeio/ktest/monitor"
 	"github.com/trukeio/ktest/peer"
 	"github.com/trukeio/ktest/procedure"
@@ -305,6 +328,7 @@ func main() {
 		supplies  supplyFlags
 		scopes    scopeFlags
 		dmms      dmmFlags
+		las       laFlags
 	)
 	flag.Var(&supplies, "psu", "a bench supply to drive, SCPI over TCP: name=host:port[,channels]; repeatable")
 	flag.Var(&peerFlags, "peer", "a DUT rack to drive, as a master: "+
@@ -312,6 +336,9 @@ func main() {
 	flag.Var(&scopes, "scope", "an oscilloscope to drive, SCPI over TCP: name=host:port[,channels][,full=ch1+ch2];\n"+
 		"\tfull names the channels whose every sample goes into the recording, and every channel gets the envelope; repeatable")
 	flag.Var(&dmms, "dmm", "a FNIRSI TMP-610S multimeter to drive, on its USB serial port: name=/dev/ttyACM0; repeatable")
+	flag.Var(&las, "la", "a logic analyzer to drive, an FX2 board on USB or a simulator:\n"+
+		"\tname=usb[:port]|sim:signal[+signal...][,wide][,rate=1M][,pre=0s][,length=100ms][,names=tx+rx]; repeatable")
+	laFirmware := flag.String("la-firmware", la.DefaultFirmware, "sigrok's fx2lafw image, loaded into a logic analyzer board that has none")
 	flag.Usage = usage
 	flag.Parse()
 	if *newToken != "" {
@@ -349,7 +376,7 @@ func main() {
 	// The limits go into the recording twice: as the values in force, which a
 	// checker reads, and as the file they came from, which a person reads.
 	cfg.Meta["limits.cyclic.min_period"] = time.Duration(lim.MinPeriod).String()
-	if err := checkChannelLimits(lim, supplies, scopes, dmms, iface); err != nil {
+	if err := checkChannelLimits(lim, supplies, scopes, dmms, las, iface); err != nil {
 		fatalf("limits: %v", err)
 	}
 	// Every settable part states its limits, including the ones that have none:
@@ -359,6 +386,12 @@ func main() {
 		cl := lim.Channels[inst+"."+part]
 		for _, q := range quantitiesOf(part) {
 			cfg.Meta["limits."+inst+"."+part+"."+q+"_max"] = limitString(cl.max(q))
+		}
+	}
+	// An instrument no limit bounds says so of each setting, in the same words.
+	unlimited := func(inst, part string, quantities ...string) {
+		for _, q := range quantities {
+			cfg.Meta["limits."+inst+"."+part+"."+q+"_max"] = limitString(nil)
 		}
 	}
 	for _, s := range supplies {
@@ -399,6 +432,16 @@ func main() {
 		cfg.Meta["dmm."+m.name+".path"] = m.path
 		cfg.Meta["dmm."+m.name+".protocol"] = "FNIRSI TMP-610S USB CDC, firmware V2.0.2"
 		cfg.Meta["dmm."+m.name+".poll"] = dmmPoll.String()
+		unlimited(m.name, dmmPart, dmmQuantities...)
+	}
+	for _, a := range las {
+		cfg.Meta["la."+a.name+".source"] = a.source()
+		cfg.Meta["la."+a.name+".channels"] = strconv.Itoa(a.channels())
+		cfg.Meta["la."+a.name+".names"] = strings.Join(a.names, " ")
+		unlimited(a.name, "capture", laQuantities...)
+		for ch := range a.channels() {
+			unlimited(a.name, "trigger", fmt.Sprintf("d%d", ch))
+		}
 	}
 	cfg.Attach = map[string][]byte{}
 	if limRaw != nil {
@@ -485,6 +528,9 @@ func main() {
 		}
 		for _, m := range dmms {
 			insts[m.name] = true
+		}
+		for _, a := range las {
+			insts[a.name] = true
 		}
 		var ids []*contract.Identity
 		var pcfgs []peer.Config
@@ -580,8 +626,11 @@ func main() {
 		for _, m := range dmms {
 			names = append(names, m.name)
 		}
+		for _, a := range las {
+			names = append(names, a.name)
+		}
 		if slices.Contains(names, dutName) {
-			fatalf("contract: %q is the DUT rack's own instrument; give the supply, scope or multimeter another name", dutName)
+			fatalf("contract: %q is the DUT rack's own instrument; give the supply, scope, multimeter or logic analyzer another name", dutName)
 		}
 		for _, n := range c.Order {
 			ct.Stream(secondary.MonSchema(c, n, monSource))
@@ -723,7 +772,7 @@ func main() {
 	w := &tee{file: fw, rack: rw, sub: sw}
 
 	d := &daemon{bus: iface, db: cfg.DB, panelPath: *panelPath,
-		supplies: map[string]int{}, scopes: map[string]int{}, dmms: map[string]bool{},
+		supplies: map[string]int{}, scopes: map[string]int{}, dmms: map[string]bool{}, las: map[string]int{},
 		reqs: make(chan *request), closing: make(chan struct{}), gone: make(chan struct{}),
 		jobs: make(chan func(*loop), 64)}
 	d.procs = newProcs(d, *procDir, table)
@@ -741,6 +790,9 @@ func main() {
 	}
 	for _, m := range dmms {
 		d.dmms[m.name] = true
+	}
+	for _, a := range las {
+		d.las[a.name] = a.channels()
 	}
 	// net/http reports what goes wrong on a connection — a client hanging up
 	// mid-handshake, say — through a logger; this one says whose it is.
@@ -833,8 +885,9 @@ func main() {
 	// says so, rather than queueing megabytes the rack will never draw.
 	scopeEvents := make(chan scopeEvent, 8)
 	dmmEvents := make(chan dmmEvent, 64)
+	laEvents := make(chan laEvent, 4) // short: one may carry a piece of a capture
 	l := &loop{d: d, w: w, bw: bw, txc: txc, rxc: mon, bcm: bcm, bcmc: bcmc, events: events,
-		scopes: scopeEvents, dmms: dmmEvents, rackHub: rackHub,
+		scopes: scopeEvents, dmms: dmmEvents, las: laEvents, rackHub: rackHub,
 		floor: time.Duration(lim.MinPeriod), limits: lim.Channels, tasks: map[uint32]*task{},
 		bus: &inst{name: iface}, insts: map[string]*inst{}}
 	l.insts[iface] = l.bus
@@ -918,6 +971,16 @@ func main() {
 		wg.Add(1)
 		go func() { defer wg.Done(); drv.run(stop) }()
 		fmt.Fprintf(os.Stderr, "ktestd: multimeter %s on %s, read every %v\n", drv.name, drv.path, drv.poll)
+	}
+	for i, sp := range las {
+		drv := &laDriver{name: sp.name, spec: sp, firmware: *laFirmware, runBase: laRunBase(i),
+			cmds: make(chan laCmd, 4), events: laEvents}
+		if l.insts[drv.name], err = newLaInst(w, drv); err != nil {
+			fatalf("%v", err)
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); drv.run(stop) }()
+		fmt.Fprintf(os.Stderr, "ktestd: logic analyzer %s on %s, %d channels\n", drv.name, sp.source(), sp.channels())
 	}
 	if err := d.procs.declare(w); err != nil {
 		fatalf("%v", err)
@@ -1078,7 +1141,7 @@ type limits struct {
 
 // checkChannelLimits refuses a limit for a channel no -psu declares: a limit
 // on a misspelt channel would be one nobody set on the real one.
-func checkChannelLimits(lim limits, supplies supplyFlags, scopes scopeFlags, dmms dmmFlags, bus string) error {
+func checkChannelLimits(lim limits, supplies supplyFlags, scopes scopeFlags, dmms dmmFlags, las laFlags, bus string) error {
 	have := map[string]bool{}
 	named := map[string]string{}
 	claim := func(kind, name string) error {
@@ -1114,11 +1177,21 @@ func checkChannelLimits(lim limits, supplies supplyFlags, scopes scopeFlags, dmm
 			return err
 		}
 	}
+	// Nor does an analyzer: it is an input, and its settings are checked against
+	// what the board can do.
+	for _, a := range las {
+		if err := claim("logic analyzer", a.name); err != nil {
+			return err
+		}
+	}
 	for _, key := range slices.Sorted(maps.Keys(lim.Channels)) {
 		cl := lim.Channels[key]
 		if !have[key] {
 			if d := keyInstrument(key); slices.ContainsFunc(dmms, func(m dmmSpec) bool { return m.name == d }) {
 				return fmt.Errorf("%q: a multimeter has nothing a limit bounds", key)
+			}
+			if d := keyInstrument(key); slices.ContainsFunc(las, func(a laSpec) bool { return a.name == d }) {
+				return fmt.Errorf("%q: a logic analyzer has nothing a limit bounds", key)
 			}
 			return fmt.Errorf("%q: no -psu or -scope declares it", key)
 		}
@@ -1210,6 +1283,7 @@ type daemon struct {
 	supplies map[string]int  // -psu: each supply's channel count, by name
 	scopes   map[string]int  // -scope: each scope's channel count, by name
 	dmms     map[string]bool // -dmm: each multimeter, by name
+	las      map[string]int  // -la: each logic analyzer's channel count, by name
 
 	// reqs is unbuffered, so a request is either taken by the loop — which
 	// then always answers it — or never taken at all.
@@ -1343,6 +1417,9 @@ type inst struct {
 	// A multimeter's, nil for anything else.
 	dmm *dmmInst
 
+	// A logic analyzer's, nil for anything else.
+	la *laInst
+
 	// The DUT rack's, nil for anything else.
 	dut *dutInst
 
@@ -1362,6 +1439,8 @@ func (in *inst) kind() string {
 		return "scope"
 	case in.dmm != nil:
 		return "dmm"
+	case in.la != nil:
+		return "la"
 	case in.dut != nil:
 		return "dut"
 	}
@@ -1417,6 +1496,7 @@ type loop struct {
 	events <-chan supplyEvent
 	scopes <-chan scopeEvent
 	dmms   <-chan dmmEvent
+	las    <-chan laEvent
 
 	// rackHub is the browser's fan-out, consulted before a waveform is written
 	// to it: §10.5 lets an acquisition be dropped, and dropping one knowingly
@@ -1500,6 +1580,9 @@ func (l *loop) run(rx, echo <-chan can.Frame, done <-chan struct{}, fail <-chan 
 
 		case e := <-l.dmms:
 			l.dmmEvent(e)
+
+		case e := <-l.las:
+			l.laEvent(e)
 
 		case j := <-l.d.jobs:
 			j(l)
@@ -1586,6 +1669,9 @@ func (l *loop) run(rx, echo <-chan can.Frame, done <-chan struct{}, fail <-chan 
 // matter after a pause, a collection or the scheduler's: frames go on
 // arriving and being stamped while the receivers cannot run, and the queues
 // look empty until they can.
+//
+// A logic analyzer's queue is not among them: no monitor can read one, and a
+// large capture passing through it would hold the monitors' clock back.
 func (l *loop) caughtUp(rx, echo <-chan can.Frame) bool {
 	return len(rx) == 0 && len(echo) == 0 && len(l.events) == 0 && len(l.scopes) == 0 && len(l.dmms) == 0 &&
 		!l.rxc.Pending() && !l.txc.Pending()
@@ -1611,6 +1697,8 @@ func (l *loop) handle(r *request) reply {
 		return reply{err: errNotConnected}
 	case r.kind == reqChannelSet && !in.connected && in.dmm != nil:
 		return reply{err: errDmmNotConnected}
+	case r.kind == reqChannelSet && !in.connected && in.la != nil:
+		return reply{err: errLaNotConnected}
 	case r.kind == reqChannelSet && !in.connected:
 		return reply{err: errScopeNotConnected}
 	case r.kind == reqChannelSet && in.sup != nil && len(in.sup.cmds) == cap(in.sup.cmds):
@@ -1623,6 +1711,12 @@ func (l *loop) handle(r *request) reply {
 		return reply{err: errDmmAway}
 	case r.kind == reqChannelSet && in.dmm != nil:
 		if err := dmmCheck(in, r); err != nil {
+			return reply{err: err}
+		}
+	case r.kind == reqChannelSet && in.la != nil && len(in.la.drv.cmds) == cap(in.la.drv.cmds):
+		return reply{err: errLaBusy}
+	case r.kind == reqChannelSet && in.la != nil:
+		if err := laCheck(in, r); err != nil {
 			return reply{err: err}
 		}
 	}
@@ -1672,6 +1766,9 @@ func (l *loop) handle(r *request) reply {
 		}
 		if in.dmm != nil {
 			return l.dmmSet(in, r, t)
+		}
+		if in.la != nil {
+			return l.laSet(in, r, t)
 		}
 		return l.channelSet(in, r, t)
 	case reqArm:
@@ -1829,6 +1926,10 @@ func (l *loop) disarm(in *inst, t time.Time, seq uint32, req record.ControlReque
 	}
 	if in.dmm != nil {
 		// A multimeter is an input too: it is left in the mode it is in.
+		return
+	}
+	if in.la != nil {
+		// And so is a logic analyzer: a capture asked for goes on.
 		return
 	}
 	if in.scp != nil {
@@ -2193,6 +2294,11 @@ func (d *daemon) mux(hub, rackHub *stream.Hub) *http.ServeMux {
 	m.HandleFunc("DELETE /dmm/{dmm}/lease", d.plain(reqLeaseRelease))
 	m.HandleFunc("POST /dmm/{dmm}/arm", d.plain(reqArm))
 	m.HandleFunc("POST /dmm/{dmm}/disarm", d.plain(reqDisarm))
+	m.HandleFunc("POST /la/{la}/lease", d.leaseTake)
+	m.HandleFunc("PUT /la/{la}/lease", d.leaseRenew)
+	m.HandleFunc("DELETE /la/{la}/lease", d.plain(reqLeaseRelease))
+	m.HandleFunc("POST /la/{la}/arm", d.plain(reqArm))
+	m.HandleFunc("POST /la/{la}/disarm", d.plain(reqDisarm))
 	m.HandleFunc("POST /dut/lease", d.leaseTake)
 	m.HandleFunc("PUT /dut/lease", d.leaseRenew)
 	m.HandleFunc("DELETE /dut/lease", d.plain(reqLeaseRelease))
@@ -2230,8 +2336,12 @@ func (d *daemon) mux(hub, rackHub *stream.Hub) *http.ServeMux {
 			"  POST   /dmm/{name}/lease         a multimeter's lease, taken, renewed and released as the bus's is\n"+
 			"  POST   /dmm/{name}/arm           arm a multimeter: its mode and range may then be set\n"+
 			"  POST   /dmm/{name}/disarm        stop taking writes for it; no lease needed\n"+
+			"  POST   /la/{name}/lease          a logic analyzer's lease, taken, renewed and released as the bus's is\n"+
+			"  POST   /la/{name}/arm            arm a logic analyzer: it may then be set up and run\n"+
+			"  POST   /la/{name}/disarm         stop taking writes for it; no lease needed\n"+
 			"  PUT    /channels/{channel}       set an instrument: psu1.ch1.v.set, scope1.ch1.vert.vdiv.set,\n"+
-			"                                   scope1.timebase.tdiv.set, dmm1.func.mode.set, {\"value\": 5}\n"+
+			"                                   scope1.timebase.tdiv.set, dmm1.func.mode.set,\n"+
+			"                                   la1.capture.run.set, {\"value\": 5}\n"+
 			"  POST   /dut/lease, /dut/arm      the DUT's lease and arming, with -contract; DELETE and PUT as the bus's\n"+
 			"  POST   /dut/disarm               end the action under way and the DUT rack's cyclic tasks\n"+
 			"  PUT    /dut/mode                 change the DUT's mode: {\"value\": \"active\"}\n"+
@@ -2263,6 +2373,7 @@ func rack(ui, api http.Handler) http.Handler {
 	m.Handle("/psu/", api)
 	m.Handle("/scope/", api)
 	m.Handle("/dmm/", api)
+	m.Handle("/la/", api)
 	m.Handle("/channels/", api)
 	m.Handle("/procedures/", api)
 	m.Handle("/disarm", api)
@@ -2509,6 +2620,9 @@ func (d *daemon) hasChannel(cn channelName) bool {
 	if d.dmms[cn.inst] {
 		return cn.part == dmmPart && slices.Contains(dmmQuantities, cn.what)
 	}
+	if n, ok := d.las[cn.inst]; ok {
+		return laHasQuantity(cn.part, cn.what, n)
+	}
 	return false
 }
 
@@ -2532,6 +2646,13 @@ func (d *daemon) instrument(w http.ResponseWriter, r *http.Request) (string, boo
 	if name := r.PathValue("dmm"); name != "" {
 		if !d.dmms[name] {
 			httpError(w, http.StatusNotFound, 0, "no multimeter %q here", name)
+			return "", false
+		}
+		return name, true
+	}
+	if name := r.PathValue("la"); name != "" {
+		if _, ok := d.las[name]; !ok {
+			httpError(w, http.StatusNotFound, 0, "no logic analyzer %q here", name)
 			return "", false
 		}
 		return name, true
@@ -2609,7 +2730,9 @@ func (d *daemon) submit(w http.ResponseWriter, r *http.Request, req *request) {
 		errors.Is(rep.err, errInstrument), errors.Is(rep.err, errDmmNotConnected), errors.Is(rep.err, errDmmBusy),
 		errors.Is(rep.err, errDmmInstrument), errors.Is(rep.err, errDmmAway):
 		httpError(w, http.StatusServiceUnavailable, rep.seq, "%v", rep.err)
-	case errors.Is(rep.err, errDmmRefused):
+	case errors.Is(rep.err, errLaNotConnected), errors.Is(rep.err, errLaBusy), errors.Is(rep.err, errLaInstrument):
+		httpError(w, http.StatusServiceUnavailable, rep.seq, "%v", rep.err)
+	case errors.Is(rep.err, errDmmRefused), errors.Is(rep.err, errLaRefused):
 		httpError(w, http.StatusBadRequest, rep.seq, "%v", rep.err)
 	case errors.Is(rep.err, errScopeNotConnected), errors.Is(rep.err, errScopeBusy), errors.Is(rep.err, errScopeInstrument):
 		httpError(w, http.StatusServiceUnavailable, rep.seq, "%v", rep.err)

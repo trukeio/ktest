@@ -7,8 +7,8 @@ done by three unrelated tools:
 - **Bus work.** CAN and CAN FD monitoring, decoding, transmit and replay over
   SocketCAN. LIN, ISO-TP and J1939 are planned.
 - **Bench work.** Programmable supplies and oscilloscopes over SCPI, and the
-  FNIRSI TMP-610S multimeter over USB. Loads and function generators are
-  planned.
+  FNIRSI TMP-610S multimeter and Cypress FX2 logic analyzer boards over USB.
+  Loads and function generators are planned.
 - **Recording.** Everything above goes onto one timeline, in one open format,
   [Logb](https://github.com/trukeio/logb).
 
@@ -63,7 +63,7 @@ The full design is in [doc/test-software-outline.md](doc/test-software-outline.m
 | `cmd/logbcheck` | Checks a recording against independent references, such as candump logs and simulator transcripts. It also checks every control decision against the declared limits. |
 | `cmd/psusim` | A simulated two-channel bench supply (Keysight SCPI dialect) with a resistive load on each channel. |
 | `cmd/dmmsim` | A simulated FNIRSI TMP-610S multimeter on a pty, speaking its USB serial protocol, firmware quirks included. |
-| `cmd/lacap` | Captures 8 or 16 digital inputs with a Cypress FX2 (CY7C68013A) logic analyzer board, or a simulated one, and writes a VCD. The board needs sigrok's firmware, from the `sigrok-firmware-fx2lafw` package. Not part of the rack yet. |
+| `cmd/lacap` | Captures 8 or 16 digital inputs with a Cypress FX2 (CY7C68013A) logic analyzer board, or a simulated one, and writes a VCD. The board needs sigrok's firmware, from the `sigrok-firmware-fx2lafw` package. `ktestd -la` runs the same board in the rack. |
 | `cmd/scopesim` | A simulated oscilloscope (Siglent SDS1000X-E SCPI dialect). |
 | `cmd/dutsim` | A simulated DUT on a CAN interface. It sends an alive counter and an engine speed, reads its supply from `psusim`, and reacts to a dip in one of four configured ways. Its frames are in `dut/dutsim.dbc`. |
 | `cmd/vcanprobe` | Measures what a SocketCAN interface can actually do (timestamping, pacing, overflow). |

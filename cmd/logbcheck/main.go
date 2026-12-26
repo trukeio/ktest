@@ -219,6 +219,14 @@ func main() {
 			"byte for byte to the sha256 it recorded; every setting applied is the transcript's, and what "+
 			"the recording says the scope holds is what the simulator holds\n", n, name, path)
 	}
+	for _, name := range slices.Sorted(maps.Keys(rec.laAcqs)) {
+		n, err := compareLa(name, rec.laRuns[name], rec.laAcqs[name])
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("logbcheck: %d captures of %s have the changes their accounts say, where they say, "+
+			"each after the last and each a change\n", n, name)
+	}
 	if *judge {
 		n, err := compareJudged(flag.Arg(0), *verbose)
 		if err != nil {
@@ -379,6 +387,8 @@ type recording struct {
 	scopeSamples  map[string]map[uint32]scopeSamples
 	scopeSettings map[string][]scopeSetting
 	scopeSteps    map[string][]segSteps
+	laRuns        map[string]map[uint32]*laRun // a logic analyzer's captures, by instrument and run
+	laAcqs        map[string][]laAcq
 	panel         []panelRec // rack.panel: the rack's panel saves
 	panelAttach   []byte     // the panel.json the recording ends with; nil for none
 	meta          map[string]string
@@ -513,7 +523,8 @@ func readLogb(path string) (*recording, error) {
 	}
 	out := &recording{cyclic: map[string][]cycRec{}, controls: map[string][]ctlRec{}, psu: map[string][]psuRec{},
 		scopeAcqs: map[string][]scopeAcq{}, scopeSamples: map[string]map[uint32]scopeSamples{},
-		scopeSettings: map[string][]scopeSetting{}, scopeSteps: map[string][]segSteps{}}
+		scopeSettings: map[string][]scopeSetting{}, scopeSteps: map[string][]segSteps{},
+		laRuns: map[string]map[uint32]*laRun{}, laAcqs: map[string][]laAcq{}}
 	// Which segment each batch fell in, so that §5.2's rule — a change of
 	// axis_step opens a segment — can be checked against the file rather than
 	// taken on trust. The reader rebinds every stream id at a SYNC, so a schema
@@ -551,6 +562,23 @@ func readLogb(path string) (*recording, error) {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 			out.controls[inst] = append(out.controls[inst], cs...)
+			continue
+		}
+		if inst, ok := strings.CutSuffix(name, ".logic"); ok && isLogic(b.Schema) {
+			if out.laRuns[inst] == nil {
+				out.laRuns[inst] = map[uint32]*laRun{}
+			}
+			if err := readLaLogic(b, out.laRuns[inst]); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			continue
+		}
+		if inst, ok := strings.CutSuffix(name, ".acq"); ok && isLogic(b.Schema) {
+			as, err := readLaAcq(b)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			out.laAcqs[inst] = append(out.laAcqs[inst], as...)
 			continue
 		}
 		if inst, ok := strings.CutSuffix(name, ".acq"); ok {

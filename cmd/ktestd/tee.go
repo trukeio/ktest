@@ -142,6 +142,15 @@ func (t *tee) EndAcq(runID uint32, toRack bool) {
 	}
 }
 
+// NewBatch, WriteBatch are a stream of an instrument's captured records. They
+// are the recording's alone: nothing in them is what a browser could draw
+// whole, nor what a peer judges.
+func (t *tee) NewBatch(s *logb.Schema) (*record.Batch, error) { return t.file.NewBatch(s) }
+
+func (t *tee) WriteBatch(base time.Time, b *record.Batch, runID uint32, records []byte) error {
+	return t.file.WriteBatch(base, b, runID, records)
+}
+
 func (t *tee) DeclareControl(instrument, kind string) error {
 	return both(t.file.DeclareControl(instrument, kind), t.rack.DeclareControl(instrument, kind),
 		t.sub.DeclareControl(instrument, kind))
