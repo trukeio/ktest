@@ -297,20 +297,21 @@ figure.diagram .a.res { stroke: var(--curve-5); }
 <h1 id="h-1">1 Using Ktest</h1>
 
 <h2 id="what-ktest-is">1.1 What Ktest is</h2>
-<p>Ktest is one program, <code>ktestd</code>, running on a Linux machine that is wired to the bench: a CAN interface, and instruments reached over the network. It owns that hardware, records everything it sees and does into one file, and serves an instrument rack to any browser. Three kinds of work that today need three unrelated tools meet in it:</p>
+<p>Ktest is one program, <code>ktestd</code>, running on a Linux machine that is wired to the bench: a CAN interface, and instruments reached over the network or USB. It owns that hardware, records everything it sees and does into one file, and serves an instrument rack to any browser. Three kinds of work that today need three unrelated tools meet in it:</p>
 <div class="scroll"><table>
 <thead><tr><th>Work</th><th>What Ktest does</th><th>Status</th></tr></thead>
 <tbody>
 <tr><td><strong>Bus</strong></td><td>monitors CAN and CAN FD, decodes with a DBC, sends single frames and kernel-paced cyclic ones, by bytes or by signal</td><td><span class="st built">built</span></td></tr>
-<tr><td></td><td>LIN, ISO-TP, J1939</td><td><span class="st planned">planned</span></td></tr>
+<tr><td></td><td>LIN as a bus of its own, ISO-TP, J1939</td><td><span class="st planned">planned</span></td></tr>
 <tr><td><strong>Bench</strong></td><td>drives programmable supplies and oscilloscopes over SCPI</td><td><span class="st built">built</span> against simulators</td></tr>
+<tr><td></td><td>captures digital signals with a USB logic analyzer, and decodes UART, LIN and CAN from them</td><td><span class="st built">built</span></td></tr>
 <tr><td></td><td>loads, multimeters, function generators; USBTMC</td><td><span class="st planned">planned</span></td></tr>
 <tr><td><strong>Recording</strong></td><td>puts all of it on one timeline, in one open format, <a href="#the-recording">Logb</a></td><td><span class="st built">built</span></td></tr>
 </tbody>
 </table></div>
 <p>The third row is the reason Ktest exists. Bus tools do not see the bench and bench software does not see the bus, so relating a supply transient to the CAN traffic it caused is done by hand, if at all. In a Ktest recording both are in the same file against the same clock.</p>
 <figure class="diagram"><div class="scroll-x"><svg viewBox="0 0 760 376" role="img" aria-labelledby="arch-title">
-<title id="arch-title">Architecture. A browser, a script and an LLM agent each send commands to ktestd as HTTP requests and receive results as a Logb stream. Inside ktestd the control plane drives the bus layer and the instrument layer, and a recorder writes everything to a Logb file. The bus layer connects to the CAN interface and the instrument layer to supplies and scopes.</title>
+<title id="arch-title">Architecture. A browser, a script and an LLM agent each send commands to ktestd as HTTP requests and receive results as a Logb stream. Inside ktestd the control plane drives the bus layer and the instrument layer, and a recorder writes everything to a Logb file. The bus layer connects to the CAN interface and the instrument layer to supplies, scopes and logic analyzers.</title>
 <defs><marker id="ah-cmd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker><marker id="ah-cmd-s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="var(--accent)"/></marker><marker id="ah-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--curve-5)"/></marker><marker id="ah-res-s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="var(--curve-5)"/></marker><marker id="ah-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker><marker id="ah-n-s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="var(--muted)"/></marker></defs>
 <rect class="b" x="40" y="8" width="200" height="48" rx="5"/><text class="t" x="140.0" y="29.0">Browser</text><text class="s" x="140.0" y="45.0">the rack, on any OS</text>
 <line class="a cmd" x1="116" y1="56" x2="116" y2="118" marker-end="url(#ah-cmd)"/>
@@ -331,14 +332,14 @@ figure.diagram .a.res { stroke: var(--curve-5); }
 <text class="t" x="34" y="141" text-anchor="start">ktestd</text><text class="s" x="84" y="141" text-anchor="start">Linux, one static binary</text>
 <rect class="b" x="40" y="152" width="420" height="44" rx="5"/><text class="t" x="250.0" y="171.0">Control plane</text><text class="s" x="250.0" y="187.0">leases, arming, limits</text>
 <rect class="b" x="40" y="220" width="200" height="44" rx="5"/><text class="t" x="140.0" y="239.0">Bus layer</text><text class="s" x="140.0" y="255.0">SocketCAN</text>
-<rect class="b" x="260" y="220" width="200" height="44" rx="5"/><text class="t" x="360.0" y="239.0">Instrument layer</text><text class="s" x="360.0" y="255.0">SCPI over TCP</text>
+<rect class="b" x="260" y="220" width="200" height="44" rx="5"/><text class="t" x="360.0" y="239.0">Instrument layer</text><text class="s" x="360.0" y="255.0">SCPI over TCP, USB</text>
 <rect class="b" x="500" y="152" width="220" height="112" rx="5"/><text class="t" x="610.0" y="205.0">Recorder</text><text class="s" x="610.0" y="221.0">every frame, value and decision</text>
 <line class="a n" x1="140" y1="196" x2="140" y2="219" marker-end="url(#ah-n)"/>
 <line class="a n" x1="360" y1="196" x2="360" y2="219" marker-end="url(#ah-n)"/>
 <line class="a n" x1="460" y1="174" x2="499" y2="174" marker-end="url(#ah-n)"/>
 <line class="a n" x1="460" y1="242" x2="499" y2="242" marker-end="url(#ah-n)"/>
 <rect class="b ext" x="40" y="320" width="200" height="48" rx="5"/><text class="t" x="140.0" y="341.0">CAN interface</text><text class="s" x="140.0" y="357.0">can0</text>
-<rect class="b ext" x="260" y="320" width="200" height="48" rx="5"/><text class="t" x="360.0" y="341.0">Instruments</text><text class="s" x="360.0" y="357.0">supplies, oscilloscopes</text>
+<rect class="b ext" x="260" y="320" width="200" height="48" rx="5"/><text class="t" x="360.0" y="341.0">Instruments</text><text class="s" x="360.0" y="357.0">supplies, scopes, analyzers</text>
 <rect class="b ext" x="500" y="320" width="220" height="48" rx="5"/><text class="t" x="610.0" y="341.0">run.logb</text><text class="s" x="610.0" y="357.0">the recording</text>
 <line class="a n" x1="140" y1="265" x2="140" y2="319" marker-end="url(#ah-n)" marker-start="url(#ah-n-s)"/>
 <line class="a n" x1="360" y1="265" x2="360" y2="319" marker-end="url(#ah-n)" marker-start="url(#ah-n-s)"/>
@@ -362,7 +363,7 @@ $ git clone https://github.com/trukeio/ktest ~/go/src/github.com/trukeio/ktest
 $ cd ~/go/src/github.com/trukeio/ktest
 $ go build -o bin/ ./cmd/...
 $ ls bin
-canlogb  dutsim  ktestd  logbcheck  monitor-check  peer-conformance  psusim  scopesim  sublat  vcanprobe</code></pre>
+canlogb  dmmsim  dutsim  ktestd  lacap  logbcheck  monitor-check  peer-conformance  psusim  scopesim  sublat  vcanprobe</code></pre>
 <p>For a small ARM board, cross-compile on any machine and copy the binary over:</p>
 <pre class="code"><code>$ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/ktestd ./cmd/vcanprobe</code></pre>
 <p>To test bus work without hardware, install <code>can-utils</code> (<code>candump</code>, <code>canplayer</code>, <code>cangen</code>) and make a virtual bus:</p>
@@ -422,6 +423,7 @@ $ ./demo.sh
 <p>Afterwards, check the recording against the simulators' own transcripts, which were written by something that knows nothing of Logb:</p>
 <pre class="code"><code>$ bin/logbcheck -control -psu psu1=psu.log -scope scope1=scope.log demo.logb /dev/null</code></pre>
 <p><code>examples/supply-bench</code> and <code>examples/scope-bench</code> are the same with one instrument each, and show more of each one's widgets.</p>
+<p><code>examples/la-bench</code> is a logic analyzer: the board if one is plugged in, and otherwise a simulated one with a UART, a LIN bus and a CAN bus on its inputs (<a href="#logic-captures">§1.4</a>).</p>
 
 <h2 id="the-rack">1.4 The rack, in a browser</h2>
 <p>The rack is served by the daemon it drives, at the address given with <code>-https</code>. It works in any current browser on any operating system; nothing is installed on the client.</p>
@@ -448,6 +450,7 @@ $ ./demo.sh
 <tr><td>lamp</td><td>one on/off or state value</td><td></td></tr>
 <tr><td>plot</td><td>several channels against time, scrolling</td><td>channels from different sources share one axis</td></tr>
 <tr><td>scope</td><td>one oscilloscope channel, per acquisition</td><td>drawn as a min/max band, so a one-sample spike is still visible; the trigger is the dashed line</td></tr>
+<tr><td>logic</td><td>a logic analyzer's captures, a lane for each input, with the buttons and settings that take them</td><td>see <a href="#logic-captures">below</a></td></tr>
 <tr><td>setpoint</td><td>a number, typed</td><td></td></tr>
 <tr><td>knob, slider</td><td>a number, dragged or stepped with the arrow keys</td><td>sends on release, so a drag is one decision in the recording</td></tr>
 <tr><td>enum</td><td>one of a list of named values</td><td>shows no choice when the held value is not on the list</td></tr>
@@ -457,6 +460,21 @@ $ ./demo.sh
 </tbody>
 </table></div>
 <p>Without a panel, the rack lists every channel the stream carries, which is a quick way to see what a new bench offers.</p>
+<h3 id="logic-captures">Logic analyzer captures</h3>
+<p>An oscilloscope draws whatever it acquires. A logic analyzer captures when it is asked to, so the <code>logic</code> widget has the controls as well as the picture. Take control and arm the analyzer first; looking at a capture needs neither.</p>
+<div class="scroll"><table>
+<thead><tr><th>Control</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Capture</strong>, <strong>Repeat</strong>, <strong>Stop</strong></td><td>takes one capture, takes one after another, or ends what is under way. What was captured before a stop is kept.</td></tr>
+<tr><td>the selector beside each input</td><td>its part in the trigger: low, high, rises, falls or either edge. All of them must be met at the same sample. With none set, a capture starts at once.</td></tr>
+<tr><td><strong>Rate</strong>, <strong>Length</strong>, <strong>Before trigger</strong></td><td>samples a second, the time captured from the trigger on, and the time kept from before it. A change made during a capture holds from the next one, and is outlined until then.</td></tr>
+<tr><td>wheel, drag, double click</td><td>zooms about the pointer, moves along, shows the whole capture</td></tr>
+<tr><td>the pointer over an input</td><td>measures it: how long this level lasts, and the frequency of the cycle it begins</td></tr>
+</tbody>
+</table></div>
+<p>The red line is the trigger, and the time axis counts from it. Under an input with a decoder (<a href="#logic-decoders">§2.3</a>) is what was read from it, a character or a whole frame, with faults in red; point at one for its full text. A dimmed character was read before the line had once been idle, so it may not start where a character does.</p>
+<p>A filled block is a stretch where the input changed too often to draw. Zoom in and it opens into edges, unless the capture has more than 65,536 changes. Then the page is sent the close-lying ones merged, and the line under the trace says so. The recording has every change.</p>
+<p><strong>STOP</strong> disarms the analyzer and leaves its capture going, since it is an input and drives nothing. A repeating one goes on repeating until <strong>Stop</strong> is pressed in the widget.</p>
 <h3>Replay <span class="st planned">planned</span></h3>
 <p>A recording carries the panel that was on screen while it was made, so opening a recording brings back the rack and plays the data through the same widgets. In replay nothing actuates: hardware bindings resolve only in live mode, and the rack will show which mode it is in where it cannot be missed. Until this is built, recordings are viewed with Logb's own viewer, <code>logbview</code>, which also follows a file that is still being written (<code>logbview -follow</code>).</p>
 
@@ -606,6 +624,8 @@ $ claude mcp add ktest -- ktest-mcp -url https://rack:8443 \
 <tr><td><code>-dbc file</code></td><td></td><td>a CAN database: frames are decoded into signals beside the raw ones, and sends may name signals</td></tr>
 <tr><td><code>-psu name=host:port[,channels]</code></td><td></td><td>a bench supply to drive; repeatable</td></tr>
 <tr><td><code>-scope name=host:port[,channels][,full=ch1+ch2]</code></td><td></td><td>an oscilloscope to drive; repeatable. <code>full=</code> names the channels recorded at full rate</td></tr>
+<tr><td><code>-la name=usb|sim:signals[,option...]</code></td><td></td><td>a logic analyzer to drive; repeatable. The options are in <a href="#logic-analyzer">§2.3</a></td></tr>
+<tr><td><code>-la-firmware file</code></td><td><code>/usr/share/sigrok-firmware/</code><wbr><code>fx2lafw-cypress-fx2.fw</code></td><td>sigrok's firmware, loaded into an analyzer board that is not running it</td></tr>
 <tr><td><code>-panel file</code></td><td></td><td>the rack panel: served to the browser, saved to from it, embedded in the recording</td></tr>
 <tr><td><code>-limits file</code></td><td>built in</td><td>the limits to enforce</td></tr>
 <tr><td><code>-procedures dir</code></td><td></td><td>a directory of procedures clients may ask the daemon to run (<a href="#scripts">§1.5</a>)</td></tr>
@@ -632,6 +652,11 @@ $ claude mcp add ktest -- ktest-mcp -url https://rack:8443 \
 <h4><code>canlogb</code>: a CAN trace recorder</h4>
 <pre class="code"><code>canlogb [-o file] [-dbc file] [-d duration] [-http addr] interface</code></pre>
 <p>Records a bus to a Logb file and can serve it live, and does nothing else. It has no control plane, so it cannot put anything on the bus and does not have to be trusted not to. Use it where a recorder is all that is wanted.</p>
+<h4 id="lacap"><code>lacap</code>: a logic capture without the rack</h4>
+<pre class="code"><code>lacap [-rate 1M] [-time 1s] [-trigger 0=f,1=1] [-pre 0s] [-wide] [-names tx,rx]
+      [-decode uart:d0:115200,can:d2:500k] [-o file.vcd] [-port 1-5.4 | -sim signals]
+lacap -list</code></pre>
+<p>Takes one capture with a logic analyzer board, says what is on each input and, with <code>-decode</code>, prints what it read from them. <code>-o</code> writes a VCD file, the format PulseView and GTKWave open. A trigger condition is <code>0</code> low, <code>1</code> high, <code>r</code> rises, <code>f</code> falls or <code>e</code> either edge, so <code>0=f,1=1</code> is input 0 falling while input 1 is high. <code>-list</code> shows the boards connected, by USB port. One program at a time can use a board: stop <code>ktestd</code>, or PulseView, first.</p>
 <h4><code>monitor-check</code>: replay a recording through a DUT contract</h4>
 <pre class="code"><code>monitor-check [-json] [-live] [-expect ok | -expect dev@t1,t2,...] [-tol 50ms] [-mode mode.applied] dut-interface.json recording.logb</code></pre>
 <p>Replays a recording through the monitors a DUT contract declares, with the same evaluator the DUT rack will run live, and prints every transition: when, which monitor, from what to what, and why (a stream's sample, a debounce running out, an input going stale). The evaluator reads no clock, so a replay gives the transitions the live run gave, to the nanosecond, and a contract can be tried on yesterday's recording before it is signed off. <code>-expect ok</code> fails if any monitor deviates; <code>-expect dev@2.55,5.15</code> fails unless a deviation begins near each time given, and only there. <code>-live</code>, on a recording made by a DUT rack, fails unless the transitions the rack recorded live are the replay's, to the nanosecond, up to its last watermark and the first record a gap lost. It works on any DUT rack's recording, <code>ktestd</code>'s or another program's. <span class="st built">built</span></p>
@@ -639,7 +664,7 @@ $ claude mcp add ktest -- ktest-mcp -url https://rack:8443 \
 <pre class="code"><code>logbcheck [-tx log] [-cyclic] [-control] [-psu name=transcript] [-scope name=transcript]
           [-judgements] [-dutsim [point=]transcript]... [-faults faults.json [-faults-peer name]]
           recording.logb candump.log</code></pre>
-<p>Checks a recording against references that nothing in Ktest wrote: a <code>candump</code> log of the bus, a simulator's transcript. <code>-control</code> checks every control decision against the limits the recording itself declares. Give <code>/dev/null</code> as the log when there is no bus reference.</p>
+<p>Checks a recording against references that nothing in Ktest wrote: a <code>candump</code> log of the bus, a simulator's transcript. <code>-control</code> checks every control decision against the limits the recording itself declares. Give <code>/dev/null</code> as the log when there is no bus reference. Logic analyzer captures need no option: their changes, and what was decoded from them, are always held to the account the recording keeps of each capture.</p>
 <p>On a lab rack's recording: <code>-judgements</code> replays every answer a DUT's monitors gave a keyword from the mirrored states, each rack's from its own; <code>-dutsim point=transcript</code> holds the step results recorded at a point to <code>dutsim</code>'s account of what the DUT did, once for each DUT; <code>-faults faults.json</code> holds the rack's protection rules to the faults <code>peer-conformance master</code> put it through (<a href="#peer-protocol">§3.6</a>): each rule taking hold within <code>-react</code> (250 ms) of its fault, holding, and clearing within <code>-recover</code> (5 s) of its end.</p>
 <h4><code>peer-conformance</code>: check either side of the peer protocol</h4>
 <pre class="code"><code>peer-conformance secondary -url https://rack:8445 -cacert rack.pem -contract dut-interface.json \
@@ -743,7 +768,9 @@ psu1.ch1.v.set               the voltage asked for
 psu1.ch1.v.applied           the voltage the supply reports holding
 psu1.ch1.meas.v              the voltage measured at the terminals
 scope1.ch1                   a waveform
-scope1.timebase.tdiv.set     seconds per division, asked for</code></pre>
+scope1.timebase.tdiv.set     seconds per division, asked for
+la1.logic                    a logic analyzer's captures, every input
+la1.d2.can                   the CAN frames decoded from its input d2</code></pre>
 <p>A controlled quantity is kept as <strong>three accounts</strong>: what was asked (<code>set</code>), what the instrument accepted (<code>applied</code>) and what happened (<code>meas</code>). One channel for all three would make the recording wrong the first time an instrument clamps, refuses or trips. Kept apart, a recording answers "what did we ask for, what was accepted, what happened" without inference. The figure at the top of this manual is that, for one setpoint.</p>
 <div class="scroll"><table>
 <thead><tr><th>Kind of channel</th><th>Behaviour</th><th>Examples</th></tr></thead>
@@ -751,6 +778,7 @@ scope1.timebase.tdiv.set     seconds per division, asked for</code></pre>
 <tr><td><strong>held</strong></td><td>a record only when the value changes; the last value stands until the next. Restated at every segment, so a late reader knows the value in force.</td><td>setpoints, armed state, lease holder</td></tr>
 <tr><td><strong>sampled</strong></td><td>a record per sample or per frame, each with its time</td><td>bus frames, decoded signals, supply measurements</td></tr>
 <tr><td><strong>waveform</strong></td><td>dense samples on a uniform axis, one run per acquisition</td><td><code>scope1.ch1</code>, <code>scope1.ch1.env</code></td></tr>
+<tr><td><strong>logic</strong></td><td>a record at the start of a capture and at each change, one run per capture. Between two records of a run nothing changed; between two runs nothing is known.</td><td><code>la1.logic</code></td></tr>
 </tbody>
 </table></div>
 <p>A bus signal is named by its message today (<code>EngineData.EngineSpeed</code>). With a second bus the bus name will come first (<code>can1.EngineData.EngineSpeed</code>); that change is <span class="st planned">planned</span> before multi-bus support.</p>
@@ -806,12 +834,76 @@ scope1.timebase.tdiv.set     seconds per division, asked for</code></pre>
 </tbody>
 </table></div>
 <p>Full rate is opt-in per channel because continuous full-rate capture should be a decision someone made, not a disk found full after an overnight run. One full-depth acquisition is 56 MB.</p>
-<p><strong>Status.</strong> Both drivers are built and checked against their simulators. Checking them against the real instruments, and placing a scope trigger on the recording's timeline by way of the scope's own CAN trigger, is the work in progress.</p>
+<p><strong>Status.</strong> The supply and oscilloscope drivers are built and checked against their simulators. Checking them against the real instruments, and placing a scope trigger on the recording's timeline by way of the scope's own CAN trigger, is the work in progress.</p>
+
+<h3 id="logic-analyzer">A logic analyzer</h3>
+<pre class="code"><code>-la la1=usb,rate=8M,length=50ms,names=tx+lin+can,decode=uart:d0:115200+lin:d1:19200+can:d2:500k</code></pre>
+<p>A board with a Cypress FX2 (CY7C68013A) on USB, the inexpensive kind that sigrok and PulseView use, under its factory USB ID <code>04b4:8613</code>. It samples 8 inputs at up to 24 MS/s, or 16 at up to 12 MS/s.</p>
+<h4>Before the first use</h4>
+<ul>
+<li><strong>Firmware.</strong> The board needs sigrok's, <code>fx2lafw-cypress-fx2.fw</code>, from the package <code>sigrok-firmware-fx2lafw</code>. <code>ktestd</code> loads it into the board's RAM, where it lasts until the board is unplugged; the board's EEPROM is not touched. <code>-la-firmware</code> names the file if it is elsewhere.</li>
+<li><strong>Access.</strong> Unless the daemon runs as root, a udev rule has to let it open the board, for example in <code>/etc/udev/rules.d/60-fx2.rules</code>, for a group its user is in:
+<pre class="code"><code>SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="8613", MODE="0660", GROUP="plugdev"</code></pre></li>
+<li><strong>Wiring.</strong> Join the grounds. The inputs take logic levels: check what your board accepts before connecting more than 3.3 V. Never connect them to a CAN or LIN bus itself; tap the transceiver's RXD pin.</li>
+</ul>
+<h4>Options</h4>
+<div class="scroll"><table>
+<thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>usb</code>, <code>usb:1-5.4</code></td><td></td><td>the only board connected, or the one at a USB port; <code>lacap -list</code> shows the ports</td></tr>
+<tr><td><code>sim:signal+signal...</code></td><td></td><td>a simulator instead of a board, a signal for each input: <code>0</code>, <code>1</code>, <code>square:1000</code>, <code>uart:115200:hello</code>, <code>lin:19200:23#0102</code>, <code>can:500k:123#DEADBEEF</code></td></tr>
+<tr><td><code>rate=</code></td><td>1M</td><td>samples a second, from 20k. It must divide the board's 48 or 30 MHz clock: 24M, 16M, 12M, 10M, 8M, 4M, 1M and so on</td></tr>
+<tr><td><code>length=</code></td><td>100ms</td><td>how long a capture is, from its trigger if it has one; up to 1 h</td></tr>
+<tr><td><code>pre=</code></td><td>0s</td><td>how much to keep from before the trigger; up to 10 min</td></tr>
+<tr><td><code>wide</code></td><td>off</td><td>16 inputs rather than 8</td></tr>
+<tr><td><code>names=tx+rx</code></td><td></td><td>what the inputs are wired to, from <code>d0</code> on. The channels stay <code>d0</code>, <code>d1</code>; the names are for the reader</td></tr>
+<tr><td><code>decode=</code></td><td></td><td>what to read from the inputs, joined by <code>+</code>; <a href="#logic-decoders">below</a></td></tr>
+</tbody>
+</table></div>
+<p>The rate, the length and the time before the trigger are only where the daemon starts; they can be changed from the rack or a script. The rest holds until the daemon is restarted.</p>
+<h4 id="logic-decoders">Decoders</h4>
+<div class="scroll"><table>
+<thead><tr><th>Decoder</th><th>Reads</th></tr></thead>
+<tbody>
+<tr><td><code>uart:d0:115200</code></td><td>characters, 8N1; <code>uart:d0:9600:7E2</code> for another form</td></tr>
+<tr><td><code>lin:d1:19200</code></td><td>LIN frames, with either checksum; the exact rate is taken from each sync byte</td></tr>
+<tr><td><code>can:d2:500k</code></td><td>classic CAN frames, and CAN FD ones that keep to one rate</td></tr>
+<tr><td><code>can:d2:500k/2M</code></td><td>CAN FD frames whose data goes at 2 Mbit/s as well</td></tr>
+</tbody>
+</table></div>
+<p>A decoder is told the bit rate and does not guess it. The capture must have at least four samples a bit, of the data rate too: 8M for a 2 Mbit/s data phase. With fewer nothing is decoded, and the line under the trace says so. A frame that cannot be read is recorded as a fault and not left out, so a wrong bit rate shows as faults and not as silence. A frame the end of the capture cuts short is left out.</p>
+<h4>Channels</h4>
+<div class="scroll"><table>
+<thead><tr><th>Channel</th><th>Writable</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>la1.capture.run.set</code></td><td>set</td><td>1 takes one capture, 2 one after another, 0 stops</td></tr>
+<tr><td><code>la1.capture.rate.set</code>, <code>.length.set</code>, <code>.pre.set</code></td><td>set</td><td>samples a second, and the two times in seconds; each has its <code>.applied</code>, which changes when the capture under way has ended</td></tr>
+<tr><td><code>la1.trigger.dN.set</code></td><td>set</td><td>input N's part in the trigger: 0 none, 1 low, 2 high, 3 rises, 4 falls, 5 either edge</td></tr>
+<tr><td><code>la1.capture.state</code></td><td></td><td>0 idle, 1 waiting for the trigger, 2 capturing</td></tr>
+<tr><td><code>la1.logic</code></td><td></td><td>the captures: the inputs at the start of each and at every change</td></tr>
+<tr><td><code>la1.acq</code></td><td></td><td>an account of each capture: why it ended, whether it had a trigger, its changes, the drift of the board's clock, and how far off its place in time may be</td></tr>
+<tr><td><code>la1.dN.uart</code>, <code>.lin</code>, <code>.can</code></td><td></td><td>what a decoder read, a record for each character or frame, with its fault if it had one</td></tr>
+<tr><td><code>la1.control</code></td><td></td><td>leases, arming, every write and refusal</td></tr>
+</tbody>
+</table></div>
+<p>From a script, a capture that starts when input 0 falls:</p>
+<pre class="code"><code>$ K="curl -s --unix-socket /run/ktest.sock"
+$ $K -d '{"holder":"boot check","ttl":"60s"}' http://ktest/la/la1/lease
+{"seq":1,"token":"9b1e…","ttl":"1m0s"}
+$ L="Ktest-Lease: 9b1e…"
+$ $K -H "$L" -X POST http://ktest/la/la1/arm
+$ $K -H "$L" -X PUT -d '{"value":4}'     http://ktest/channels/la1.trigger.d0.set
+$ $K -H "$L" -X PUT -d '{"value":0.001}' http://ktest/channels/la1.capture.pre.set
+$ $K -H "$L" -X PUT -d '{"value":1}'     http://ktest/channels/la1.capture.run.set
+$ $K -H "$L" -X DELETE http://ktest/la/la1/lease</code></pre>
+<p>Releasing the lease disarms the analyzer and leaves the capture going, so the last line may come before the trigger does.</p>
+<p>A capture is placed on the recording's timeline by when its samples reached the daemon, because the board stamps nothing. Within a capture the times are as good as the board's clock; between a capture and the rest of the bench they are as good as <code>uncertainty</code> in <code>la1.acq</code> says. If the host falls behind the board, sampling stops there: the capture is short and says so, but has no hole in it.</p>
+<p><strong>Status.</strong> Capturing has been checked on a real board. The decoders have been checked against simulated buses and against sigrok's own decoders, and not yet on a real bus.</p>
 
 <h2 id="new-instruments">2.4 Adding an instrument</h2>
 <p>There are three cases, from a line of configuration to a new driver.</p>
 <h3>Another unit of a supported kind</h3>
-<p>Add another <code>-psu</code> or <code>-scope</code> with a new name. Each has its own lease, arming and control stream. Add its channels to the limits file and a box for it to the panel.</p>
+<p>Add another <code>-psu</code>, <code>-scope</code> or <code>-la</code> with a new name. Each has its own lease, arming and control stream. Add its channels to the limits file and a box for it to the panel.</p>
 <h3>The same kind, another SCPI spelling</h3>
 <p>The commands a driver sends are a table, a <em>dialect</em>, and not code. A supply that spells things differently is a new table in <code>psu/</code>:</p>
 <pre class="code"><code>var Rigol = Dialect{
@@ -837,7 +929,7 @@ scope1.timebase.tdiv.set     seconds per division, asked for</code></pre>
 <li><strong>Decide what a stop does.</strong> An output goes off. An input is left alone.</li>
 <li><strong>Add its limits</strong> to the limits file's vocabulary, and a rule to <code>logbcheck</code> that holds the recording to the simulator's transcript.</li>
 </ol>
-<p>No new widget is needed. An instrument appears on the rack as a box of generic widgets bound to its channels, which is a panel and not code.</p>
+<p>An instrument whose channels are plain values needs no new widget. It appears on the rack as a box of generic widgets bound to its channels, which is a panel and not code.</p>
 
 <h2 id="limits">2.5 Limits: <code>limits.json</code></h2>
 <p>The limits are the bounds no client can loosen, whatever role or lease it has. They are read once, at start. No request changes them.</p>
@@ -937,6 +1029,7 @@ $ ktestd -https :8443 -tokens tokens can0</code></pre>
 <tr><td><code>lamp</code></td><td><code>channel</code></td><td></td></tr>
 <tr><td><code>plot</code></td><td><code>channels</code>, a list</td><td><code>window</code>: seconds shown</td></tr>
 <tr><td><code>scope</code></td><td><code>channel</code>, a scope channel such as <code>scope1.ch1</code></td><td></td></tr>
+<tr><td><code>logic</code></td><td><code>channel</code>, a logic analyzer by its name alone, such as <code>la1</code></td><td></td></tr>
 <tr><td><code>setpoint</code></td><td><code>channel</code>, a number that can be set</td><td><code>step</code></td></tr>
 <tr><td><code>knob</code>, <code>slider</code></td><td><code>channel</code>, a number that can be set</td><td><code>min</code>, <code>max</code>, <code>step</code></td></tr>
 <tr><td><code>enum</code></td><td><code>channel</code>, a number that can be set</td><td><code>options</code>: at least two <code>{"value": 3.3, "label": "3V3 logic"}</code>, no value twice</td></tr>
@@ -1154,6 +1247,8 @@ $ ktestd -https :8443 -tokens tokens -panel rack.json -psu psu1=192.168.1.20:502
 <tr><td>3</td><td><strong>Panels.</strong> The rack, the widget set, the panel editor, the supply driver</td><td><span class="st built">built</span>, except the trace table</td></tr>
 <tr><td>4</td><td><strong>Scope and waveforms.</strong> The scope driver, envelopes, the scope widget</td><td><span class="st built">built</span> against the simulator</td></tr>
 <tr><td></td><td>The real SDS1202X-E; hardware timestamps; the scope's trigger on the recording's timeline</td><td><span class="st planned">in progress</span></td></tr>
+<tr><td></td><td>The logic analyzer: captures, the logic widget, <code>lacap</code></td><td><span class="st built">built</span></td></tr>
+<tr><td></td><td>UART, LIN and CAN decoders for its captures</td><td><span class="st built">built</span> against simulated buses</td></tr>
 <tr><td>5</td><td><strong>Scripting.</strong> The expression language; procedures in a Robot subset, run by the daemon</td><td><span class="st built">built</span> for a single rack</td></tr>
 <tr><td></td><td>Two racks: DUT monitors live, the subscription stream, DUT modes and actions</td><td><span class="st built">built</span></td></tr>
 <tr><td></td><td>Two racks: the peer driver and the daemon rules</td><td><span class="st built">built</span></td></tr>
