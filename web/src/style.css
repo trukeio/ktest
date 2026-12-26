@@ -901,3 +901,88 @@ ktest-face dd {
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
+
+/* The multimeter: its screen, then its buttons, as on the instrument. */
+ktest-dmm .lcd {
+  background: #0b0f14;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px 8px;
+  margin: 6px 0;
+}
+ktest-dmm .tags {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--dim);
+  min-height: 1.4em;
+}
+ktest-dmm .tags .mode {
+  color: var(--live);
+  font-weight: 600;
+}
+ktest-dmm .tags .state {
+  margin-left: auto;
+  color: var(--warn);
+}
+ktest-dmm .reading {
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  line-height: 1.15;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+}
+ktest-dmm .reading.over {
+  color: var(--bad);
+}
+ktest-dmm.stale .reading {
+  color: var(--dim);
+}
+ktest-dmm .bar {
+  height: 4px;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+}
+ktest-dmm .bar .fill {
+  height: 100%;
+  width: 0;
+  background: var(--live);
+  transition: width 0.15s linear;
+}
+ktest-dmm .reading.over + .bar .fill {
+  background: var(--bad);
+}
+ktest-dmm .modes,
+ktest-dmm .ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+ktest-dmm .modes button {
+  min-width: 44px;
+  font-weight: 600;
+}
+ktest-dmm .ranges button {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+ktest-dmm button.on {
+  background: var(--live);
+  border-color: var(--live);
+  color: #fff;
+}
+ktest-dmm button.asked {
+  border-color: var(--warn);
+}
+ktest-dmm .detail {
+  margin-top: auto;
+  color: var(--dim);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

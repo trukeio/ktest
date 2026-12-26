@@ -12,6 +12,7 @@ import type { Store } from "./store.ts";
 import type { Control } from "./control.ts";
 import type { Drawable } from "./widgets.ts";
 import "./services.ts";
+import "./dmm.ts";
 import {
   columnsOfGroup,
   groupsOf,
@@ -42,6 +43,7 @@ const TAGS = {
   bar: "ktest-bar",
   ring: "ktest-ring",
   lamps: "ktest-lamps",
+  dmm: "ktest-dmm",
 } as const;
 
 /** One grid row, in pixels: 64 for the widget and 8 between rows, as the rack has always been. */

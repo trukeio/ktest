@@ -51,3 +51,27 @@ func TestFaceplate(t *testing.T) {
 		})
 	}
 }
+
+// TestMeter holds a dmm widget to its rule: one channel, a multimeter, and a
+// rack that has none refuses it.
+func TestMeter(t *testing.T) {
+	rules := Rules{Meter: func(c string) bool { return !strings.Contains(c, ".") }, MeterExample: "dmm1"}
+	good := `{"groups": [{"instrument": "dmm1", "widgets": [
+		{"type": "dmm", "channel": "dmm1", "x": 0, "y": 0, "w": 6, "h": 5}]}]}`
+	if err := Check([]byte(good), rules); err != nil {
+		t.Fatalf("a good panel: %v", err)
+	}
+	for _, tc := range []struct{ name, from, to string }{
+		{"a channel of the meter", `"channel": "dmm1"`, `"channel": "dmm1.meas.value"`},
+		{"no channel", `"channel": "dmm1", `, ``},
+		{"a list", `"channel": "dmm1"`, `"channels": ["dmm1"]`},
+	} {
+		bad := strings.Replace(good, tc.from, tc.to, 1)
+		if err := Check([]byte(bad), rules); err == nil || !strings.Contains(err.Error(), "a dmm draws one") {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	if err := Check([]byte(good), Rules{}); err == nil {
+		t.Error("a rack with no multimeters took a dmm widget")
+	}
+}

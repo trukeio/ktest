@@ -290,7 +290,7 @@ func sumBytes(b []byte) string {
 func instrumentConfig(bus, dbcSum string, meta map[string]string, extra map[string]string) string {
 	lines := []string{"bus=" + bus, "dbc=" + dbcSum}
 	for k, v := range meta {
-		if strings.HasPrefix(k, "psu.") || strings.HasPrefix(k, "scope.") {
+		if strings.HasPrefix(k, "psu.") || strings.HasPrefix(k, "scope.") || strings.HasPrefix(k, "dmm.") {
 			lines = append(lines, k+"="+v)
 		}
 	}

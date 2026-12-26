@@ -6,8 +6,9 @@ done by three unrelated tools:
 
 - **Bus work.** CAN and CAN FD monitoring, decoding, transmit and replay over
   SocketCAN. LIN, ISO-TP and J1939 are planned.
-- **Bench work.** Programmable supplies and oscilloscopes over SCPI. DMMs,
-  loads and function generators are planned.
+- **Bench work.** Programmable supplies and oscilloscopes over SCPI, and the
+  FNIRSI TMP-610S multimeter over USB. Loads and function generators are
+  planned.
 - **Recording.** Everything above goes onto one timeline, in one open format,
   [Logb](https://github.com/trukeio/logb).
 
@@ -61,12 +62,13 @@ The full design is in [doc/test-software-outline.md](doc/test-software-outline.m
 | `cmd/sublat` | Measures how late a DUT rack's monitor transitions reach a `/stream/sub` subscriber. |
 | `cmd/logbcheck` | Checks a recording against independent references, such as candump logs and simulator transcripts. It also checks every control decision against the declared limits. |
 | `cmd/psusim` | A simulated two-channel bench supply (Keysight SCPI dialect) with a resistive load on each channel. |
+| `cmd/dmmsim` | A simulated FNIRSI TMP-610S multimeter on a pty, speaking its USB serial protocol, firmware quirks included. |
 | `cmd/scopesim` | A simulated oscilloscope (Siglent SDS1000X-E SCPI dialect). |
 | `cmd/dutsim` | A simulated DUT on a CAN interface. It sends an alive counter and an engine speed, reads its supply from `psusim`, and reacts to a dip in one of four configured ways. Its frames are in `dut/dutsim.dbc`. |
 | `cmd/vcanprobe` | Measures what a SocketCAN interface can actually do (timestamping, pacing, overflow). |
 
 The Go packages are `can/` (SocketCAN), `record/` (frames to Logb), `stream/`
-(fanning out a Logb stream to many consumers), `psu/` and `scope/`
+(fanning out a Logb stream to many consumers), `psu/`, `scope/` and `dmm/`
 (instrument drivers and simulators), and `access/` and `panel/` (see below). The
 browser UI is in `web/`. It is written in TypeScript, and its built output in
 `web/dist/` is committed and embedded in `ktestd`.
@@ -132,6 +134,8 @@ hardware is needed:
   bench supply at `https://localhost:8443/`.
 - [examples/scope-bench](examples/scope-bench/README.md) drives a simulated
   oscilloscope at `https://localhost:8444/`.
+- [examples/dmm-bench](examples/dmm-bench/README.md) drives a FNIRSI TMP-610S
+  multimeter on USB, or a simulated one, at `https://localhost:8445/`.
 - [examples/two-racks](examples/two-racks/README.md) runs a lab rack and a DUT
   rack against a simulated DUT: the DUT rack's monitors live, and the lab rack
   removing the stress when it loses them or the DUT asks.

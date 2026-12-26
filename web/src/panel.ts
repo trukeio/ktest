@@ -21,7 +21,8 @@ export type WidgetType =
   | "tile"
   | "bar"
   | "ring"
-  | "lamps";
+  | "lamps"
+  | "dmm";
 
 /** One choice an enum offers: the value it sets, and what it is called. */
 export interface Option {
@@ -102,6 +103,7 @@ export const TYPES: WidgetType[] = [
   "bar",
   "ring",
   "lamps",
+  "dmm",
 ];
 
 /** The size a new widget starts at, in grid cells. */
@@ -121,6 +123,7 @@ export const SIZE: Record<WidgetType, { w: number; h: number }> = {
   bar: { w: 3, h: 2 },
   ring: { w: 2, h: 2 },
   lamps: { w: 2, h: 2 },
+  dmm: { w: 6, h: 6 },
 };
 
 /** The ends of a scale, as it is drawn: both unsaid means 0 to 100. */
@@ -205,6 +208,9 @@ const SWITCHES = ["out", "on"];
 /** A scope channel, which is what a scope widget draws: scope1.ch1. */
 const WAVEFORM = /^[^.]+\.ch[1-9][0-9]*$/;
 
+/** A multimeter, which a dmm widget draws and drives whole: dmm1, its name alone. */
+const METER = /^[A-Za-z0-9_-]{1,16}$/;
+
 /** instrumentOf is the instrument a channel belongs to: the name before the first dot. */
 export function instrumentOf(channel: string): string {
   return channel.split(".")[0];
@@ -216,6 +222,7 @@ export function accepts(t: WidgetType, c: string): boolean {
   const m = SETTABLE.exec(c);
   if (writes(t)) return m !== null && SWITCHES.includes(m[3]) === switches(t);
   if (t === "scope") return WAVEFORM.test(c);
+  if (t === "dmm") return METER.test(c);
   return true;
 }
 
@@ -282,6 +289,9 @@ export function problems(p: Panel): Problem[] {
           break;
         case "scope":
           if (!accepts(w.type, w.channel ?? "")) say("a scope draws a scope channel, such as scope1.ch1");
+          break;
+        case "dmm":
+          if (!accepts(w.type, w.channel ?? "")) say("a dmm draws a multimeter, named alone, such as dmm1");
           break;
         case "setpoint":
         case "knob":

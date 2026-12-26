@@ -125,6 +125,11 @@ type Rules struct {
 	Waveform func(channel string) bool
 	// WaveformExample names such a channel, for a complaint.
 	WaveformExample string
+	// Meter says whether a channel names a multimeter, which a dmm widget
+	// draws and drives whole: its reading, its mode and its range; nil, none.
+	Meter func(channel string) bool
+	// MeterExample names such a channel, for a complaint.
+	MeterExample string
 }
 
 func (r Rules) instrument(c string) string {
@@ -137,7 +142,7 @@ func (r Rules) instrument(c string) string {
 
 // Types is every widget type, in the order a complaint lists them.
 var Types = []string{"readout", "gauge", "plot", "scope", "setpoint", "knob", "slider", "enum",
-	"toggle", "button", "lamp", "tile", "bar", "ring", "lamps"}
+	"toggle", "button", "lamp", "tile", "bar", "ring", "lamps", "dmm"}
 
 // hasStep, hasScale and hasWindow are the widgets those belong to. A key on a
 // widget that has no use for it is refused rather than ignored, for the same
@@ -311,6 +316,13 @@ func checkWidgets(ws []Widget, cols int, in string, rules Rules) error {
 			// never scope1.ch1.env or scope1.ch1.vert.vdiv.set.
 			if w.Channel == "" || len(w.Channels) > 0 || rules.Waveform == nil || !rules.Waveform(w.Channel) {
 				return fmt.Errorf(`%s: a scope draws one "channel", a scope channel%s`, where, example(rules.WaveformExample))
+			}
+		case "dmm":
+			// A multimeter widget is bound to the instrument, not to one of its
+			// channels: it reads the meter's reading and sets its mode and
+			// range, which are three channels of a layout the rack knows.
+			if w.Channel == "" || len(w.Channels) > 0 || rules.Meter == nil || !rules.Meter(w.Channel) {
+				return fmt.Errorf(`%s: a dmm draws one "channel", a multimeter%s`, where, example(rules.MeterExample))
 			}
 		case "setpoint", "toggle", "knob", "slider", "button", "enum":
 			// These write, so their channel must be one that can be written,

@@ -45,6 +45,9 @@ var panelRules = panel.Rules{
 	SettableExample: "psu1.ch1.v.set",
 	Waveform:        scopeChannel.MatchString,
 	WaveformExample: "scope1.ch1",
+	// A multimeter is named as an instrument is, with no part after it.
+	Meter:        validInstName,
+	MeterExample: "dmm1",
 }
 
 // loadPanel reads and checks a panel file, and returns it as given: the bytes

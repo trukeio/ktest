@@ -58,7 +58,7 @@ func dutRack(t *testing.T, actions string) (*dutInst, error) {
 		t.Fatal(err)
 	}
 	sup := supplyFlags{{name: "psu1", addr: "x", channels: 2}}
-	ct, err := contractChannels("vcan0", db, sup, nil, false)
+	ct, err := contractChannels("vcan0", db, sup, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

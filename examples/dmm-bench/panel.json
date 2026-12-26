@@ -1,0 +1,15 @@
+{
+  "title": "Multimeter bench",
+  "groups": [
+    {
+      "instrument": "dmm1",
+      "label": "Multimeter / FNIRSI TMP-610S",
+      "widgets": [
+        {"type": "dmm", "channel": "dmm1", "label": "Reading", "x": 0, "y": 0, "w": 6, "h": 5},
+        {"type": "plot", "channels": ["dmm1.meas.value"], "label": "Reading over the last minute, in the mode's unit", "window": 60, "x": 6, "y": 0, "w": 6, "h": 4},
+        {"type": "readout", "channel": "dmm1.meas.unit", "label": "Unit", "x": 6, "y": 4, "w": 2, "h": 1},
+        {"type": "lamps", "channels": ["dmm1.func.connected", "dmm1.func.screen", "dmm1.meas.over"], "x": 8, "y": 4, "w": 4, "h": 1}
+      ]
+    }
+  ]
+}
