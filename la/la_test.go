@@ -179,7 +179,12 @@ func TestVCD(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := b.String()
-	if !strings.Contains(s, "$var wire 1 ! clk $end") || !strings.HasSuffix(s, "#83333\n1!\n#166667\n0!\n#208333\n") {
+	if !strings.Contains(s, "$var wire 1 ! clk $end") || !strings.HasSuffix(s, "#83\n1!\n#167\n0!\n#208\n") {
 		t.Errorf("%s", s)
+	}
+	for rate, want := range map[uint64]string{24_000_000: "1 ns", 8_000_000: "1 ns", 10_000_000: "100 ns", 1_000_000: "1 us", 50_000: "10 us"} {
+		if got, _ := (Config{Rate: rate}).vcdUnit(); got != want {
+			t.Errorf("a dump at %d is in %s, want %s", rate, got, want)
+		}
 	}
 }
