@@ -1000,6 +1000,36 @@ $ ktestd -https :8443 -tokens tokens can0</code></pre>
 <p>Without <code>-tls-cert</code> and <code>-tls-key</code> the daemon makes a self-signed certificate once, keeps it in its state directory and prints its fingerprint. A script should trust that certificate (<code>curl --cacert ~/.local/state/ktestd/tls-cert.pem</code>) or pin its key, and not switch verification off.</p>
 <p>The recording lists the names and roles that were admitted, never the hashes, and every control decision records who asked and through which listener.</p>
 
+<h3 id="lab-certificate">In a lab: a certificate without the browser's warning</h3>
+<p>The self-signed certificate needs no setup, and costs one warning in each browser. To be rid of the warning, use a certificate from an authority the lab's machines trust. <a href="https://github.com/FiloSottile/mkcert">mkcert</a> makes both:</p>
+<pre class="code"><code>$ mkcert -install      # makes the authority, and trusts it on this machine
+$ mkcert -cert-file rack.pem -key-file rack-key.pem rack rack.lan 192.168.1.20 localhost
+$ ktestd -https :8443 -tokens tokens -tls-cert rack.pem -tls-key rack-key.pem can0</code></pre>
+<p>Name every host name and address the rack is opened by. On each other machine, import <code>rootCA.pem</code>, from the directory <code>mkcert -CAROOT</code> prints, as a trusted authority; scripts take it as their <code>--cacert</code>. Never copy <code>rootCA-key.pem</code>: whoever has it can make a certificate those machines trust for any site.</p>
+
+<h3 id="caddy">From outside: behind Caddy</h3>
+<p>To reach a rack from outside the lab, let a proxy such as <a href="https://caddyserver.com/">Caddy</a> hold the public name and its certificate, and keep <code>ktestd</code> on the loopback address:</p>
+<pre class="code"><code>$ ktestd -https 127.0.0.1:8443 -tokens tokens can0
+$ sudo install -m 644 ~/.local/state/ktestd/tls-cert.pem /etc/caddy/ktestd.pem</code></pre>
+<p>The copy is there because Caddy usually runs as a user of its own, which cannot read the daemon's state directory. The <code>Caddyfile</code>:</p>
+<pre class="code"><code>{
+	grace_period 5s
+}
+
+rack.example.com {
+	reverse_proxy https://127.0.0.1:8443 {
+		transport http {
+			tls_trust_pool file /etc/caddy/ktestd.pem
+		}
+	}
+}</code></pre>
+<ul>
+<li><code>tls_trust_pool</code> has Caddy verify the daemon's certificate. Do not use <code>tls_insecure_skip_verify</code> instead.</li>
+<li><code>grace_period</code> matters because a rack's stream never ends by itself: without it, Caddy waits for every open rack before it stops. The racks reconnect when Caddy is back.</li>
+<li>The live streams need no <code>flush_interval</code>: Caddy passes them on as they arrive.</li>
+</ul>
+<p>Tokens and roles work as they do without a proxy, since Caddy passes the <code>Authorization</code> header on. Anyone on the internet can then try a token, so give out <code>view</code> unless the person is to drive the bench. This was tested with Caddy 2.11.</p>
+
 <h2 id="panels">2.7 Panels: <code>panel.json</code></h2>
 <p>A panel is the layout of a rack: boxes, one per instrument, each a grid of widgets bound to channels by name. It is data. The browser builds the rack from it, and the recording carries it.</p>
 <pre class="code"><code>{
