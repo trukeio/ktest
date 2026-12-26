@@ -986,3 +986,111 @@ ktest-dmm .detail {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The logic analyzer: what takes a capture, then a lane an input. */
+ktest-logic .bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 6px;
+  font-size: 12px;
+}
+ktest-logic .bar label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dim);
+}
+ktest-logic .bar .state {
+  color: var(--dim);
+  min-width: 11em;
+}
+ktest-logic .bar .state[data-state="1"],
+ktest-logic .bar .state[data-state="-1"] {
+  color: var(--warn);
+}
+ktest-logic .bar .state[data-state="2"] {
+  color: var(--live);
+}
+ktest-logic .bar .zoom {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+ktest-logic select {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+}
+ktest-logic select.on {
+  border-color: var(--live);
+}
+ktest-logic select.waits {
+  border-color: var(--warn);
+}
+ktest-logic select:disabled {
+  color: var(--dim);
+}
+ktest-logic .scope {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+}
+ktest-logic .lanes {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 20px; /* the time axis, AXIS in logic.ts */
+  max-width: 30%;
+}
+ktest-logic .lane {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  overflow: hidden;
+}
+ktest-logic .lane .name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+ktest-logic .lane .ch {
+  color: var(--dim);
+}
+ktest-logic .lane .cond {
+  margin-left: auto;
+  padding: 0;
+}
+ktest-logic .trace {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: #0b0f14;
+  border-radius: 4px;
+  overflow: hidden;
+}
+ktest-logic canvas {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+ktest-logic .detail {
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+ktest-logic.refused .detail {
+  color: var(--bad);
+}

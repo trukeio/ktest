@@ -1502,8 +1502,10 @@ type loop struct {
 	// to it: §10.5 lets an acquisition be dropped, and dropping one knowingly
 	// beats disconnecting the consumer whole.
 	rackHub *stream.Hub
-	floor   time.Duration
-	limits  map[string]chanLimit
+	// rackJoined is how many had ever joined it when welcome last ran.
+	rackJoined int64
+	floor      time.Duration
+	limits     map[string]chanLimit
 
 	seq   uint32
 	queue []pending // sent and not yet handed back, oldest first
@@ -1607,6 +1609,7 @@ func (l *loop) run(rx, echo <-chan can.Frame, done <-chan struct{}, fail <-chan 
 
 		case <-tick.C:
 			l.expire(time.Now())
+			l.welcome(time.Now())
 			// The recorder first, which turns buffered records into frames,
 			// then the file's own buffer, so that a consumer of either sees the
 			// recording advance.

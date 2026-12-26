@@ -318,6 +318,7 @@ type laEvent struct {
 	base   time.Time
 	recs   []byte
 	acq    laAcq
+	view   []byte // with leEnd: the rack's picture
 
 	idn string
 	err error
@@ -335,6 +336,7 @@ type laAcq struct {
 	first, last time.Duration // from the record's time
 	uncertainty time.Duration
 	drift       float64
+	dropped     bool // the rack did not get its picture
 	msg         string
 }
 
@@ -626,15 +628,17 @@ func (d *laDriver) deliver(c *la.Capture, runID uint32, emit func(laEvent) bool)
 		changes: uint32(len(c.Changes)), samples: c.Len(), rate: float64(c.Rate),
 		first: base.Sub(ref), last: ts.at(c.Last).Sub(ref), uncertainty: c.Latest.Sub(c.Earliest)}
 	params := map[string]string{
-		"instrument":  d.name,
-		"rate":        strconv.FormatUint(c.Rate, 10),
-		"channels":    strconv.Itoa(c.Channels()),
-		"samples":     strconv.FormatUint(c.Len(), 10),
-		"end":         c.End.String(),
-		"triggered":   strconv.FormatBool(c.Triggered),
-		"first":       a.first.String(),
-		"last":        a.last.String(),
-		"uncertainty": a.uncertainty.String(),
+		"instrument": d.name,
+		"rate":       strconv.FormatUint(c.Rate, 10),
+		"channels":   strconv.Itoa(c.Channels()),
+		"samples":    strconv.FormatUint(c.Len(), 10),
+		"end":        c.End.String(),
+		"triggered":  strconv.FormatBool(c.Triggered),
+		"changes":    strconv.Itoa(len(c.Changes)),
+		// In seconds, from the trigger if there is one.
+		"first":       g(a.first.Seconds()),
+		"last":        g(a.last.Seconds()),
+		"uncertainty": g(a.uncertainty.Seconds()),
 		"names":       strings.Join(d.spec.names, " "),
 	}
 	if c.HaveDrift {
@@ -663,7 +667,7 @@ func (d *laDriver) deliver(c *la.Capture, runID uint32, emit func(laEvent) bool)
 	if !emit(laEvent{kind: leChunk, runID: runID, base: base, recs: recs}) {
 		return
 	}
-	emit(laEvent{kind: leEnd, t: ref, runID: runID, acq: a})
+	emit(laEvent{kind: leEnd, t: ref, base: base, runID: runID, params: params, acq: a, view: laViewOf(c, ts, laViewMax)})
 }
 
 // laInst is a logic analyzer as the loop records it.
@@ -671,6 +675,8 @@ type laInst struct {
 	drv                   *laDriver
 	capture, trigger, acq *teeStream
 	logic                 *record.Batch
+	viewStream            *record.Batch
+	view                  *laView // the last capture's, nil before the first
 
 	set      laSettings
 	setRun   uint8
@@ -696,6 +702,9 @@ func newLaInst(w *tee, d *laDriver) (*inst, error) {
 		return nil, err
 	}
 	if li.logic, err = w.NewBatch(laLogicSchema(d.name, n, d.spec.names)); err != nil {
+		return nil, err
+	}
+	if li.viewStream, err = w.NewRackBatch(laViewSchema(d.name, n, d.spec.names)); err != nil {
 		return nil, err
 	}
 	return &inst{name: d.name, la: li}, nil
@@ -803,7 +812,7 @@ func laTriggerSchema(name string, channels int) *logb.Schema {
 }
 
 // The account of a capture: t 0-7, run 8-11, event 12, end 13, flags 14
-// (triggered bit 0, drift.known bit 1), changes 16-19, samples 24-31, then
+// (triggered bit 0, drift.known bit 1, dropped bit 2), changes 16-19, samples 24-31, then
 // doubles, then the error.
 const (
 	lqRun        = 8
@@ -834,6 +843,7 @@ func laAcqSchema(name string) *logb.Schema {
 			"3 it reached the most changes kept. All but 0 are shorter than was asked, and good"),
 		bit("triggered", lqFlags, 0, "it had a trigger, which is this record's time; otherwise its first sample is"),
 		bit("drift.known", lqFlags, 1, "it was long enough to measure the board's clock"),
+		bit("dropped", lqFlags, 2, "the rack's stream could not keep up and did not get its picture; this recording has it all the same"),
 		u32("changes", lqChanges, "changes in it, not counting the first record, which is the inputs at its start"),
 		{Name: "samples", BitOffset: 8 * lqSamples, BitWidth: 64, Type: logb.TypeUint, Desc: "samples it covers"},
 		f64("rate", lqRate, "Hz", "the nominal samples a second"),
@@ -963,6 +973,9 @@ func (l *loop) laEvent(e laEvent) {
 	case leEnd:
 		if e.runID != 0 {
 			l.w.EndAcq(e.runID, false)
+			a.view = &laView{t: e.t, base: e.base, recs: e.view,
+				acq: &record.Acq{RunID: e.runID, Index: a.index, Params: e.params}}
+			e.acq.dropped = !l.laShow(a, a.view)
 		}
 		l.laAcqRecord(in, e.t, e.runID, e.acq)
 	}
@@ -1027,6 +1040,9 @@ func (l *loop) laAcqRecord(in *inst, t time.Time, run uint32, a laAcq) {
 		}
 		if a.haveDrift {
 			rec[lqFlags] |= 2
+		}
+		if a.dropped {
+			rec[lqFlags] |= 4
 		}
 		le.PutUint32(rec[lqChanges:], a.changes)
 		le.PutUint64(rec[lqSamples:], a.samples)

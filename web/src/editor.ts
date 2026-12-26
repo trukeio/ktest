@@ -8,6 +8,7 @@ import type { Store } from "./store.ts";
 import {
   SIZE,
   TYPES,
+  WHOLE,
   accepts,
   columnsOf,
   columnsOfGroup,
@@ -44,6 +45,7 @@ const PLACEHOLDER: Partial<Record<WidgetType, string>> = {
   toggle: "psu1.ch1.out.set",
   scope: "scope1.ch1",
   dmm: "dmm1",
+  logic: "la1",
   gauge: "psu1.ch1.meas.v",
 };
 
@@ -254,18 +256,19 @@ export class EditorElement extends LitElement {
   private widget(w: WidgetSpec, pick: Pick) {
     // A waveform holds no value, so only a scope is offered one; everything
     // else would be bound to a channel it could never read.
-    // A dmm is bound to a multimeter, which is an instrument rather than a
-    // channel, so it is offered the instruments that say they are one.
+    // A dmm or a logic is bound to an instrument rather than a channel, so it
+    // is offered the instruments that say they are of its kind.
+    const kind = WHOLE[w.type];
     const options =
-      w.type === "dmm"
-        ? [...this.store.instruments.values()].filter((i) => i.kind === "dmm").map((i) => i.name).sort()
+      kind
+        ? [...this.store.instruments.values()].filter((i) => i.kind === kind).map((i) => i.name).sort()
         : [...this.store.channels.values()]
             .filter((c) => accepts(w.type, c.name) && (c.kind === "waveform") === (w.type === "scope"))
             .map((c) => c.name)
             .sort();
     const list = `ktest-channels-${w.type}`;
     const unknown = (c: string) =>
-      c && (w.type === "dmm" ? !this.store.instruments.has(c) : !this.store.channels.has(c)) ? html`<p class="warn">${c} is not in the stream yet</p>` : nothing;
+      c && (kind ? !this.store.instruments.has(c) : !this.store.channels.has(c)) ? html`<p class="warn">${c} is not in the stream yet</p>` : nothing;
     return html`<fieldset>
       <legend>Widget ${pick.i + 1}, a ${w.type}</legend>
       <datalist id=${list}>${options.map((c) => html`<option value=${c}></option>`)}</datalist>

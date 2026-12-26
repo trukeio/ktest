@@ -14,6 +14,7 @@
 
 import { AxisKind, AxisMode, DataType, Reader, type Batch, type Hold, type Schema, type Value } from "./logb/reader.ts";
 import type { Acquisition, ChannelInfo, FromWorker, InstrumentInfo, Latest, Status, ToWorker } from "./messages.ts";
+import { pictureOf, type Picture } from "./picture.ts";
 
 const port = self as unknown as {
   postMessage(m: FromWorker, transfer?: Transferable[]): void;
@@ -35,6 +36,7 @@ const status: Status = { state: "connecting", detail: "", bytes: 0, refused: 0 }
 // acquisition replaces its predecessor: a waveform is a picture taken again,
 // not a series that grows, and drawing a stale one is worse than drawing none.
 const acqs = new Map<string, Acquisition>();
+const pictures = new Map<string, Picture>(); // the same, of logic analyzers
 
 function numeric(v: Value): number | undefined {
   if (typeof v === "number") return v;
@@ -63,9 +65,21 @@ function note(s: Schema) {
   if (s.name.endsWith(".control") && s.meta["instrument"]) {
     const inst = { name: s.meta["instrument"], kind: s.meta["kind"] ?? "instrument" };
     if (instruments.get(inst.name)?.kind !== inst.kind) {
-      instruments.set(inst.name, inst);
+      instruments.set(inst.name, { ...instruments.get(inst.name), ...inst });
       channelsChanged = true;
     }
+  }
+  // Nor is a logic analyzer's picture a channel: its schema says what the
+  // instrument's inputs are, before there is a capture to draw.
+  if (s.meta["kind"] === "logic-view") {
+    const name = s.meta["of"] ?? "";
+    const had = instruments.get(name);
+    if (!had?.lanes) {
+      const names = s.meta["names"] ? s.meta["names"].split(" ") : [];
+      instruments.set(name, { name, kind: had?.kind ?? "la", lanes: Number(s.meta["channels"]) || 8, names });
+      channelsChanged = true;
+    }
+    return;
   }
   // An envelope is not a channel anyone binds a readout or a plot to (§4): it
   // is one acquisition's reduction, replaced whole at every trigger, and
@@ -146,6 +160,11 @@ function seconds(d: string): number {
 
 function onData(b: Batch) {
   const s = b.schema;
+  if (s.meta["kind"] === "logic-view") {
+    const p = pictureOf(b);
+    if (p) pictures.set(p.of, p);
+    return;
+  }
   const of = envelopeOf(s);
   if (of) {
     onAcquisition(b, of);
@@ -200,6 +219,10 @@ function flush() {
   for (const [name, a] of acqs) {
     acqs.delete(name);
     port.postMessage({ type: "acq", acq: a }, [a.t.buffer, a.min.buffer, a.max.buffer, a.n.buffer]);
+  }
+  for (const [name, p] of pictures) {
+    pictures.delete(name);
+    port.postMessage({ type: "picture", picture: p }, [p.t.buffer, p.bits.buffer, p.busy.buffer]);
   }
   // A late joiner's preamble carries every panel ever saved, in order; only
   // the last is in force, and only it is handed on.

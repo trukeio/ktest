@@ -137,6 +137,8 @@ hardware is needed:
   oscilloscope at `https://localhost:8444/`.
 - [examples/dmm-bench](examples/dmm-bench/README.md) drives a FNIRSI TMP-610S
   multimeter on USB, or a simulated one, at `https://localhost:8445/`.
+- [examples/la-bench](examples/la-bench/README.md) drives a Cypress FX2 logic
+  analyzer board on USB, or a simulated one, at `https://localhost:8446/`.
 - [examples/two-racks](examples/two-racks/README.md) runs a lab rack and a DUT
   rack against a simulated DUT: the DUT rack's monitors live, and the lab rack
   removing the stress when it loses them or the DUT asks.

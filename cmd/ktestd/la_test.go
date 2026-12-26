@@ -4,9 +4,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"math"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 
 	"github.com/trukeio/ktest/la"
 	"github.com/trukeio/ktest/record"
+	"github.com/trukeio/ktest/stream"
 )
 
 func TestLaFlag(t *testing.T) {
@@ -301,5 +304,69 @@ func TestLaTimes(t *testing.T) {
 	c.HaveDrift = false
 	if got := timesOf(c).at(24_000_001).Sub(c.Latest); got != time.Second+42*time.Nanosecond {
 		t.Errorf("a second and a sample is %v", got)
+	}
+}
+
+// The rack's picture says of every channel at every sample either its level or
+// that it was changing thereabouts, and the level is always right.
+func TestLaView(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	for round := range 300 {
+		n := 1 + rng.Intn(3000)
+		c := &la.Capture{Config: la.Config{Rate: 1_000_000}, First: 100, Last: 100 + uint64(n), Latest: time.Unix(1000, 0)}
+		v := uint16(rng.Intn(4))
+		c.Init = v
+		vals := []uint16{v}
+		density := 1 + rng.Intn(20)
+		for i := 1; i < n; i++ {
+			// Channel 0 is busy, 1 now and then, 2 never.
+			if rng.Intn(density) == 0 {
+				v ^= 1
+			}
+			if rng.Intn(500) == 0 {
+				v ^= 2
+			}
+			if v != vals[i-1] {
+				c.Changes = append(c.Changes, la.Change(uint64(100+i)<<16|uint64(v)))
+			}
+			vals = append(vals, v)
+		}
+		const limit = 200
+		recs := laViewOf(c, timesOf(c), limit)
+		if len(recs) > (limit+2)*lvBytes {
+			t.Fatalf("round %d: %d records", round, len(recs)/lvBytes)
+		}
+		exact := len(c.Changes) < limit
+		le := binary.LittleEndian
+		at := func(k int) int { return int(le.Uint64(recs[k*lvBytes:]) / 1000) }
+		k, count := 0, len(recs)/lvBytes
+		var busyEver uint16
+		for i := range n {
+			for k+1 < count && at(k+1) <= i {
+				if at(k+1) <= at(k) {
+					t.Fatalf("round %d: record %d is not after the one before", round, k+1)
+				}
+				k++
+			}
+			bits, busy := le.Uint16(recs[k*lvBytes+lvBits:]), le.Uint16(recs[k*lvBytes+lvBusy:])
+			busyEver |= busy
+			if (bits^vals[i])&^busy != 0 {
+				t.Fatalf("round %d: sample %d is %03b, drawn %03b busy %03b", round, i, vals[i], bits, busy)
+			}
+		}
+		if exact && (busyEver != 0 || count != len(c.Changes)+1) || busyEver&4 != 0 {
+			t.Fatalf("round %d: exact %v, busy %03b, %d records of %d changes", round, exact, busyEver, count, len(c.Changes))
+		}
+	}
+}
+
+// A page that has fallen behind is not sent a picture on top (§10.5).
+func TestLaViewDropped(t *testing.T) {
+	hub := stream.New()
+	sub := hub.SubscribeStreams(1<<20, func(string) bool { return true })
+	defer sub.Cancel()
+	l := &loop{rackHub: hub}
+	if l.laShow(&laInst{}, &laView{recs: make([]byte, lvBytes)}) {
+		t.Error("a picture was sent into a buffer with no room for it")
 	}
 }

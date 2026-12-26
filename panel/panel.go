@@ -130,6 +130,12 @@ type Rules struct {
 	Meter func(channel string) bool
 	// MeterExample names such a channel, for a complaint.
 	MeterExample string
+	// Analyzer says whether a channel names a logic analyzer, which a logic
+	// widget draws and drives whole: its captures, its settings and its trigger;
+	// nil, none.
+	Analyzer func(channel string) bool
+	// AnalyzerExample names such a channel, for a complaint.
+	AnalyzerExample string
 }
 
 func (r Rules) instrument(c string) string {
@@ -142,7 +148,7 @@ func (r Rules) instrument(c string) string {
 
 // Types is every widget type, in the order a complaint lists them.
 var Types = []string{"readout", "gauge", "plot", "scope", "setpoint", "knob", "slider", "enum",
-	"toggle", "button", "lamp", "tile", "bar", "ring", "lamps", "dmm"}
+	"toggle", "button", "lamp", "tile", "bar", "ring", "lamps", "dmm", "logic"}
 
 // hasStep, hasScale and hasWindow are the widgets those belong to. A key on a
 // widget that has no use for it is refused rather than ignored, for the same
@@ -323,6 +329,10 @@ func checkWidgets(ws []Widget, cols int, in string, rules Rules) error {
 			// range, which are three channels of a layout the rack knows.
 			if w.Channel == "" || len(w.Channels) > 0 || rules.Meter == nil || !rules.Meter(w.Channel) {
 				return fmt.Errorf(`%s: a dmm draws one "channel", a multimeter%s`, where, example(rules.MeterExample))
+			}
+		case "logic":
+			if w.Channel == "" || len(w.Channels) > 0 || rules.Analyzer == nil || !rules.Analyzer(w.Channel) {
+				return fmt.Errorf(`%s: a logic draws one "channel", a logic analyzer%s`, where, example(rules.AnalyzerExample))
 			}
 		case "setpoint", "toggle", "knob", "slider", "button", "enum":
 			// These write, so their channel must be one that can be written,

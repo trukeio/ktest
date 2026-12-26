@@ -48,6 +48,9 @@ var panelRules = panel.Rules{
 	// A multimeter is named as an instrument is, with no part after it.
 	Meter:        validInstName,
 	MeterExample: "dmm1",
+	// And so is a logic analyzer.
+	Analyzer:        validInstName,
+	AnalyzerExample: "la1",
 }
 
 // loadPanel reads and checks a panel file, and returns it as given: the bytes

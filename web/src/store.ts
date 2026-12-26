@@ -2,6 +2,7 @@
 // and the stream's status. Widgets read it; only the worker's messages write it.
 
 import type { Acquisition, ChannelInfo, FromWorker, InstrumentInfo, Latest, Status, ToWorker } from "./messages.ts";
+import type { Picture } from "./picture.ts";
 
 /**
  * A Series is a channel's recent samples in a mirrored ring: every sample is
@@ -68,6 +69,8 @@ export class Store {
   acqs = new Map<string, Acquisition>();
   /** acqVersion changes whenever any acquisition does, so a widget can tell. */
   acqVersion = 0;
+  /** The newest capture of each logic analyzer, by its name. */
+  pictures = new Map<string, Picture>();
   status: Status = { state: "connecting", detail: "", bytes: 0, refused: 0 };
 
   /** The last panel the stream carried, its sha256, and a count of arrivals. */
@@ -110,6 +113,12 @@ export class Store {
         this.acqs.set(m.acq.of, m.acq);
         this.acqVersion++;
         break;
+      case "picture": {
+        // The daemon sends the last one again whenever a page joins.
+        const had = this.pictures.get(m.picture.of);
+        if (had?.run !== m.picture.run) this.pictures.set(m.picture.of, m.picture);
+        break;
+      }
       case "data":
         for (const [name, s] of Object.entries(m.series)) {
           const ring = this.series.get(name);
@@ -129,6 +138,7 @@ export class Store {
       case "reset":
         for (const s of this.series.values()) s.clear();
         this.acqs.clear();
+        this.pictures.clear();
         break;
     }
     this.version++;

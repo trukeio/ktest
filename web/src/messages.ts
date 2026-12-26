@@ -1,5 +1,7 @@
 // What the page and the stream worker say to each other.
 
+import type { Picture } from "./picture.ts";
+
 /** A channel is a stream's name and a field's (§4, §10.1). */
 export interface ChannelInfo {
   name: string;
@@ -26,6 +28,9 @@ export interface ChannelInfo {
 export interface InstrumentInfo {
   name: string;
   kind: string;
+  /** A logic analyzer's inputs: how many, and what they are wired to. */
+  lanes?: number;
+  names?: string[];
 }
 
 export type Latest = number | string | boolean;
@@ -71,6 +76,7 @@ export interface Acquisition {
 export type FromWorker =
   | { type: "channels"; channels: ChannelInfo[]; instruments: InstrumentInfo[] }
   | { type: "acq"; acq: Acquisition }
+  | { type: "picture"; picture: Picture }
   | { type: "data"; series: Record<string, { t: Float64Array; v: Float64Array }>; latest: Record<string, Latest> }
   | { type: "status"; status: Status }
   // The last panel.json the stream carried, and its sha256: the rack's panel (§10.1).

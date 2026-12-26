@@ -75,3 +75,20 @@ func TestMeter(t *testing.T) {
 		t.Error("a rack with no multimeters took a dmm widget")
 	}
 }
+
+// TestAnalyzer holds a logic widget to its rule, which is a dmm's.
+func TestAnalyzer(t *testing.T) {
+	rules := Rules{Analyzer: func(c string) bool { return !strings.Contains(c, ".") }, AnalyzerExample: "la1"}
+	good := `{"groups": [{"instrument": "la1", "widgets": [
+		{"type": "logic", "channel": "la1", "x": 0, "y": 0, "w": 12, "h": 6}]}]}`
+	if err := Check([]byte(good), rules); err != nil {
+		t.Fatalf("a good panel: %v", err)
+	}
+	bad := strings.Replace(good, `"channel": "la1"`, `"channel": "la1.logic.d0"`, 1)
+	if err := Check([]byte(bad), rules); err == nil || !strings.Contains(err.Error(), "such as la1") {
+		t.Errorf("a channel of the analyzer: %v", err)
+	}
+	if err := Check([]byte(good), Rules{}); err == nil {
+		t.Error("a rack with no analyzers took a logic widget")
+	}
+}

@@ -151,6 +151,22 @@ func (t *tee) WriteBatch(base time.Time, b *record.Batch, runID uint32, records 
 	return t.file.WriteBatch(base, b, runID, records)
 }
 
+// NewRackBatch and ShowBatch are the reverse: what only the rack's stream
+// carries, under a run of its own there.
+func (t *tee) NewRackBatch(s *logb.Schema) (*record.Batch, error) { return t.rack.NewBatch(s) }
+
+// RestateRack says the rack's held values again, for who has just joined it.
+func (t *tee) RestateRack(at time.Time) error { return t.rack.Restate(at) }
+
+func (t *tee) ShowBatch(at time.Time, a *record.Acq, base time.Time, b *record.Batch, records []byte) error {
+	if err := t.rack.BeginAcq(at, a); err != nil {
+		return err
+	}
+	err := t.rack.WriteBatch(base, b, a.RunID, records)
+	t.rack.EndAcq(a.RunID)
+	return err
+}
+
 func (t *tee) DeclareControl(instrument, kind string) error {
 	return both(t.file.DeclareControl(instrument, kind), t.rack.DeclareControl(instrument, kind),
 		t.sub.DeclareControl(instrument, kind))
