@@ -938,8 +938,7 @@ func main() {
 	}
 	l.panelRecord(time.Now(), 0, panelSaved, nil, d.panel.Load())
 	for _, sp := range supplies {
-		s := &supply{name: sp.name, addr: sp.addr, channels: sp.channels, poll: *psuPoll,
-			cmds: make(chan supplyCmd, 8), off: make(chan uint32, 1), events: events}
+		s := newSupply(sp, *psuPoll, events)
 		in := &inst{name: s.name, sup: s}
 		for ch := 1; ch <= s.channels; ch++ {
 			st, err := w.NewStream(func() *logb.Schema { return chanSchema(s.name, ch) })
@@ -2001,10 +2000,7 @@ func (l *loop) disarm(in *inst, t time.Time, seq uint32, req record.ControlReque
 	}
 	if in.sup != nil {
 		if off {
-			select {
-			case in.sup.off <- seq:
-			default: // a stop is already waiting, and this one is the same
-			}
+			in.sup.stopOutputs(seq)
 		}
 		return
 	}
@@ -2843,7 +2839,7 @@ func (d *daemon) submit(w http.ResponseWriter, r *http.Request, req *request) {
 		httpError(w, http.StatusServiceUnavailable, rep.seq, "%v", rep.err)
 	case errors.Is(rep.err, errGenNotConnected), errors.Is(rep.err, errGenBusy), errors.Is(rep.err, errGenInstrument):
 		httpError(w, http.StatusServiceUnavailable, rep.seq, "%v", rep.err)
-	case errors.Is(rep.err, errGenStopped):
+	case errors.Is(rep.err, errStopped), errors.Is(rep.err, errGenStopped):
 		httpError(w, http.StatusConflict, rep.seq, "%v", rep.err)
 	case errors.Is(rep.err, errDmmRefused), errors.Is(rep.err, errLaRefused), errors.Is(rep.err, errGenRefused):
 		httpError(w, http.StatusBadRequest, rep.seq, "%v", rep.err)

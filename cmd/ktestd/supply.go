@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -35,13 +36,30 @@ type supply struct {
 	poll     time.Duration
 
 	// cmds carries admitted writes, and only the loop sends on it, after
-	// checking there is room, so that it never blocks on an instrument. off is
-	// the stop, kept apart so that it never waits behind writes: it holds at
-	// most one, and a second stop before the first is carried out is the same
-	// stop.
-	cmds   chan supplyCmd
-	off    chan uint32
-	events chan<- supplyEvent
+	// checking there is room, so that it never blocks on an instrument. off
+	// wakes the driver for a stop, kept apart so that it never waits behind
+	// writes, and stopped is the latest stop's number. A write admitted before
+	// a stop and not yet carried out is not carried out after it, which could
+	// switch an output on again.
+	cmds    chan supplyCmd
+	off     chan struct{}
+	stopped atomic.Uint32
+	events  chan<- supplyEvent
+}
+
+func newSupply(sp supplySpec, poll time.Duration, events chan<- supplyEvent) *supply {
+	return &supply{name: sp.name, addr: sp.addr, channels: sp.channels, poll: poll,
+		cmds: make(chan supplyCmd, 8), off: make(chan struct{}, 1), events: events}
+}
+
+// stopOutputs has the driver switch every output off before anything else it has
+// been given. Only the loop calls it.
+func (s *supply) stopOutputs(seq uint32) {
+	s.stopped.Store(seq)
+	select {
+	case s.off <- struct{}{}:
+	default: // the driver has yet to take the last one, and will find this number
+	}
 }
 
 // A supplySpec is one -psu flag: name=host:port[,channels].
@@ -150,6 +168,7 @@ var (
 	errNotConnected = errors.New("the supply is not connected")
 	errBusy         = errors.New("the supply has too many writes waiting; try again")
 	errInstrument   = errors.New("the supply stopped answering")
+	errStopped      = errors.New("the supply was stopped before this write was carried out")
 	errAboveLimit   = errors.New("interlock")
 )
 
@@ -199,7 +218,9 @@ func (s *supply) run(stop <-chan struct{}) {
 	}
 	do := func(cmd supplyCmd) {
 		var err error
-		if conn == nil {
+		if cmd.op == opSet && cmd.seq < s.stopped.Load() {
+			err = errStopped
+		} else if conn == nil {
 			err = errNotConnected
 		} else if err = s.exec(conn, cmd, last, emit); err != nil {
 			drop(err)
@@ -213,8 +234,8 @@ func (s *supply) run(stop <-chan struct{}) {
 	for {
 		// The stop before anything else that is waiting.
 		select {
-		case seq := <-s.off:
-			do(supplyCmd{op: opOff, seq: seq})
+		case <-s.off:
+			do(supplyCmd{op: opOff, seq: s.stopped.Load()})
 			continue
 		default:
 		}
@@ -243,8 +264,8 @@ func (s *supply) run(stop <-chan struct{}) {
 			}
 			drop(err)
 
-		case seq := <-s.off:
-			do(supplyCmd{op: opOff, seq: seq})
+		case <-s.off:
+			do(supplyCmd{op: opOff, seq: s.stopped.Load()})
 
 		case cmd := <-s.cmds:
 			do(cmd)
