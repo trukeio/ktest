@@ -604,7 +604,7 @@ $ claude mcp add ktest -- ktest-mcp -url https://rack:8443 \
 <tr><td><code>arm</code></td><td>arms an instrument the agent holds</td><td>operate</td></tr>
 <tr><td><code>set</code></td><td>writes a settable channel, then waits for the applied account and returns asked, held and measured together</td><td>operate</td></tr>
 <tr><td><code>send</code>, <code>cyclic</code></td><td>puts a frame or a message on the bus, once or periodically</td><td>operate</td></tr>
-<tr><td><code>stop</code></td><td>disarms everything and switches outputs off</td><td>view</td></tr>
+<tr><td><code>stop</code></td><td>disarms everything and switches outputs off; a supply that cannot be reached is switched off as soon as it is back</td><td>view</td></tr>
 </tbody>
 </table></div>
 <p>The <code>set</code> tool is the one place the agent's interface differs from a script's. A script is content with a sequence number. A model reasons better from the consequence, so the tool server follows the stream and answers with the three accounts after the write: "asked 12 V, the supply holds 6 V, 5.0 V measured".</p>

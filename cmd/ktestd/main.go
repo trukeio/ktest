@@ -98,7 +98,8 @@
 //
 // Disarming a supply switches its outputs off, and so does the stop, POST
 // /disarm, which disarms every instrument at once and which, like a disarm,
-// anyone may ask for. A lease released or run out, or the daemon stopping,
+// anyone may ask for. A supply that cannot be reached then has its outputs
+// switched off as soon as it is back. A lease released or run out, or the daemon stopping,
 // only disarms: outputs stay as they were, since cutting what a supply feeds
 // is itself an act, and one no client asked for.
 //

@@ -216,9 +216,26 @@ func (s *supply) run(stop <-chan struct{}) {
 		}
 		return nil
 	}
+	// stopNow carries out the latest stop, unless that has been done. One that
+	// the supply could not be told of stays to be done, and is when it is back.
+	var carried uint32
+	stopNow := func() error {
+		seq := s.stopped.Load()
+		if conn == nil || seq == carried {
+			return nil
+		}
+		err := s.exec(conn, supplyCmd{op: opOff, seq: seq}, last, emit)
+		if err == nil {
+			carried = seq
+		}
+		return err
+	}
 	do := func(cmd supplyCmd) {
 		var err error
-		if cmd.op == opSet && cmd.seq < s.stopped.Load() {
+		if serr := stopNow(); serr != nil {
+			drop(serr)
+		}
+		if cmd.seq < s.stopped.Load() {
 			err = errStopped
 		} else if conn == nil {
 			err = errNotConnected
@@ -226,16 +243,16 @@ func (s *supply) run(stop <-chan struct{}) {
 			drop(err)
 			err = fmt.Errorf("%w: %v", errInstrument, err)
 		}
-		if cmd.reply != nil {
-			cmd.reply <- reply{seq: cmd.seq, err: err}
-		}
+		cmd.reply <- reply{seq: cmd.seq, err: err}
 	}
 
 	for {
 		// The stop before anything else that is waiting.
 		select {
 		case <-s.off:
-			do(supplyCmd{op: opOff, seq: s.stopped.Load()})
+			if err := stopNow(); err != nil {
+				drop(err)
+			}
 			continue
 		default:
 		}
@@ -255,7 +272,12 @@ func (s *supply) run(stop <-chan struct{}) {
 					conn, reported = c, false
 					last = make([]chanState, s.channels)
 					emit(supplyEvent{kind: seConnected, idn: idn})
-					if err = readAll(evConnected, false); err != nil {
+					// The outputs are as the supply has them, unless a stop
+					// is still owed to it.
+					if err = stopNow(); err == nil {
+						err = readAll(evConnected, false)
+					}
+					if err != nil {
 						drop(err)
 					}
 					continue
@@ -265,7 +287,9 @@ func (s *supply) run(stop <-chan struct{}) {
 			drop(err)
 
 		case <-s.off:
-			do(supplyCmd{op: opOff, seq: s.stopped.Load()})
+			if err := stopNow(); err != nil {
+				drop(err)
+			}
 
 		case cmd := <-s.cmds:
 			do(cmd)
