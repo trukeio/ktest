@@ -202,6 +202,21 @@ func TestChanTable(t *testing.T) {
 
 func fbits(v float64) uint64 { return math.Float64bits(v) }
 
+// TestGeneratorProcedureLoads holds the generator bench's procedure to its demo.
+func TestGeneratorProcedureLoads(t *testing.T) {
+	table := channel.NewTable()
+	table.Stream(genSchema("gen1"))
+	d := &daemon{gens: map[string]bool{"gen1": true}}
+	p := newProcs(d, "../../examples/gen-bench/procedures", table)
+	s, err := procedure.Load(p.dir+"/steps.robot", procedure.Env{Lib: p.lib, Channels: table})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.Tests(), ","); got != "Steps,Over The Limit" {
+		t.Errorf("tests %s", got)
+	}
+}
+
 // TestExampleProcedureLoads holds the supply bench's procedure to the daemon
 // the demo starts: its channels, its supply, its library.
 func TestExampleProcedureLoads(t *testing.T) {

@@ -31,5 +31,19 @@ board. The amplitude cannot be set.
 - With the simulator, `echo hang > faults` makes it stop answering, and again
   makes it answer. When ktestd is back in touch the output is off.
 
+## A procedure
+
+`procedures/steps.robot` steps through 1, 10 and 100 kHz, 8 seconds each, with
+the square output on, and switches the output off at the end. With the demo
+running and nobody holding the lease of `gen1`:
+
+    K="curl -s --unix-socket /tmp/ktest-gen-demo.sock"
+    $K -d '{"file":"steps.robot","test":"Steps"}' http://ktest/procedures/run
+    $K -X DELETE http://ktest/procedures/run     # stop it
+
+`Over The Limit` asks for 2 MHz and fails as refused.
+
+## What the rack does not know
+
 What the rack shows as applied is what the Pico sent to the chip, which cannot
 be read back. Measure the output to know what is on it.

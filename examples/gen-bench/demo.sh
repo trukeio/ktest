@@ -56,4 +56,4 @@ fi
 
 (sleep 1; printf '\n  Open https://localhost:8447/ in Chrome and log in with this token:\n\n    %s\n\n' "$(cat token)") &
 bin/ktestd -https :8447 -tokens tokens -panel rack.json -limits limits.json \
-    -gen gen1="$dev" -sock /tmp/ktest-gen-demo.sock -o demo.logb vcan0
+    -gen gen1="$dev" -procedures procedures -sock /tmp/ktest-gen-demo.sock -o demo.logb vcan0

@@ -62,6 +62,13 @@ func (r *rack) Stressor(t string) error {
 	return nil
 }
 
+func (r *rack) Generator(t string) error {
+	if t != "gen1" {
+		return fmt.Errorf("%s is not a signal generator of this rack", t)
+	}
+	return nil
+}
+
 func (r *rack) Set(_ context.Context, ch string, v float64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -459,6 +466,34 @@ func TestShouldBeWithin(t *testing.T) {
 	}
 	if res := run(t, s, r, "Far"); res.Outcome != procedure.Fail || res.Msg != "12V is not within 0.5V of 13V" {
 		t.Errorf("Far: %+v", res)
+	}
+}
+
+func TestGenerator(t *testing.T) {
+	r := newRack()
+	s := mustLoad(t, r, "p.robot", "*** Test Cases ***\nT\n    [Teardown]    Generator Off    gen1\n"+
+		"    Generator Apply    gen1    1.5kHz\n"+
+		"    Generator Apply    gen1    1MHz    wave=Sine    phase=90    square=on\n"+
+		"    Generator Apply    gen1    10Hz    wave=triangle    square=off\n")
+	if res := run(t, s, r, "T"); res.Outcome != procedure.OK {
+		t.Fatalf("%+v", res)
+	}
+	want := "freq=1500 on=1 freq=1e+06 phase=90 wave=1 square=1 on=1 freq=10 square=0 wave=2 on=1 on=0"
+	got := strings.NewReplacer("gen1.out.", "", ".set", "").Replace(strings.Join(r.sets, " "))
+	if got != want {
+		t.Errorf("sets\n got %s\nwant %s", got, want)
+	}
+	for args, want := range map[string]string{
+		"gen1    5V":               "frequency: 5V is in V, and this takes a number in Hz",
+		"gen2    1kHz":             "gen2 is not a signal generator of this rack",
+		"psu1.ch1    1kHz":         "psu1.ch1 is not a signal generator of this rack",
+		"gen1    1kHz    wave=saw": `"saw" is not one of sine, triangle`,
+		"gen1    1kHz    wave=triangle  square=on": "no square output with a triangle",
+	} {
+		_, err := load(t, r, "p.robot", "*** Test Cases ***\nT\n    Generator Apply    "+args+"\n")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", args, err, want)
+		}
 	}
 }
 

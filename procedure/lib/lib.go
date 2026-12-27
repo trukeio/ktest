@@ -31,6 +31,10 @@ type Rack interface {
 	// something Stress Apply drives: a supply channel, psu1.ch1.
 	Stressor(target string) error
 
+	// Generator says, with a sentence when it is not, whether target is a
+	// signal generator, gen1.
+	Generator(target string) error
+
 	// Set writes one setting, psu1.ch1.v.set, through the control plane, and
 	// returns once the instrument has answered. A refusal is a
 	// *procedure.Failure with the outcome refused.
@@ -235,6 +239,7 @@ func New(r Rack) *procedure.Library {
 			return procedure.Value{}, r.Set(c, a["target"].Str+".out.set", 0)
 		},
 	})
+	addGenerator(l, r)
 	return l
 }
 

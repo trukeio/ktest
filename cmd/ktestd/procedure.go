@@ -398,6 +398,13 @@ func (a *rackAdapter) Stressor(target string) error {
 	return nil
 }
 
+func (a *rackAdapter) Generator(target string) error {
+	if !a.p.d.gens[target] {
+		return fmt.Errorf("%s: no signal generator of this daemon is named that", target)
+	}
+	return nil
+}
+
 func (a *rackAdapter) current() *procRun {
 	a.p.mu.Lock()
 	defer a.p.mu.Unlock()
