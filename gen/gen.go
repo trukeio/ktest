@@ -276,6 +276,14 @@ func (g *Generator) setNumber(name string, v, step, period float64) (float64, er
 	return got, nil
 }
 
+// SetHold has the generator switch its output off by itself when no command has
+// come for d, so that the output does not outlive the program that drives it.
+// 0 is never, as at power-up. Firmware before version 2 refuses it.
+func (g *Generator) SetHold(d time.Duration) error {
+	_, err := g.setNumber("HOLD", d.Seconds(), 1e-6, 0)
+	return err
+}
+
 // SetWave selects the waveform.
 func (g *Generator) SetWave(w Wave) error {
 	if w != Sine && w != Triangle {

@@ -40,7 +40,7 @@ func open(t *testing.T, path string) *Generator {
 func TestSettings(t *testing.T) {
 	sim, path, _ := simOnPty(t)
 	g := open(t, path)
-	if g.Identity() != (Identity{75e6, "1"}) {
+	if g.Identity() != (Identity{75e6, "2"}) {
 		t.Errorf("identity %+v", g.Identity())
 	}
 	exercise(t, g)
@@ -94,6 +94,32 @@ func exercise(t *testing.T, g *Generator) {
 	}
 	if st, err := g.State(); err != nil || st != want {
 		t.Errorf("after refusals: %+v %v, want %+v", st, err, want)
+	}
+}
+
+// The output goes off by itself when nothing is heard for the hold, and stays on
+// while something is.
+func TestHold(t *testing.T) {
+	sim, path, _ := simOnPty(t)
+	g := open(t, path)
+	if err := g.SetHold(200 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetOutput(true); err != nil {
+		t.Fatal(err)
+	}
+	for range 6 {
+		time.Sleep(50 * time.Millisecond)
+		if st, err := g.State(); err != nil || !st.On {
+			t.Fatalf("while heard from: %+v %v", st, err)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if sim.On() {
+		t.Error("the output outlived the silence")
+	}
+	if st, err := g.State(); err != nil || st.On {
+		t.Errorf("after it: %+v %v", st, err)
 	}
 }
 

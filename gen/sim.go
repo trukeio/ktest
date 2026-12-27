@@ -13,8 +13,9 @@ import (
 
 const (
 	simMCLK    = 75_000_000
-	simVersion = "1"
+	simVersion = "2"
 	simMaxLine = 64
+	simMaxHold = 3600 // s
 	micro      = 1_000_000
 )
 
@@ -30,6 +31,8 @@ type Sim struct {
 	phaseWord uint64
 	wave      Wave
 	on        bool
+	hold      time.Duration
+	heard     time.Time
 	hung      bool
 	delay     time.Duration
 }
@@ -46,6 +49,7 @@ func (s *Sim) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.freqWord, s.phaseWord, s.wave, s.on = freqWord(1000*micro), 0, Sine, false
+	s.hold, s.heard = 0, time.Now()
 }
 
 // Hang makes the generator ignore every command, or answer again.
@@ -62,10 +66,19 @@ func (s *Sim) Delay(d time.Duration) {
 	s.mu.Unlock()
 }
 
+// expireLocked switches the output off when no command has come for the hold.
+// The simulator reckons it when it is looked at, which is as good as a timer.
+func (s *Sim) expireLocked() {
+	if s.on && s.hold > 0 && time.Since(s.heard) > s.hold {
+		s.on = false
+	}
+}
+
 // On says whether the output is on.
 func (s *Sim) On() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked()
 	return s.on
 }
 
@@ -85,6 +98,8 @@ func (s *Sim) Serve(rw io.ReadWriter) error {
 		hung, delay := s.hung, s.delay
 		var ans string
 		if !hung {
+			s.expireLocked()
+			s.heard = time.Now()
 			ans = s.answerLocked(line, long)
 		}
 		s.mu.Unlock()
@@ -139,7 +154,7 @@ func (s *Sim) answerLocked(line string, long bool) string {
 			return fmt.Sprintf("OK %s%d,%s", idnPrefix, simMCLK, simVersion)
 		}
 		return fmt.Sprintf("OK FREQ %s PHASE %s WAVE %s OUT %s", s.freqLocked(), s.phaseLocked(), s.wave, onOff(s.on))
-	case "FREQ", "PHASE", "WAVE", "OUT":
+	case "FREQ", "PHASE", "WAVE", "OUT", "HOLD":
 	default:
 		return "ERR unknown command"
 	}
@@ -168,6 +183,16 @@ func (s *Sim) answerLocked(line string, long bool) string {
 		}
 		s.phaseWord = mulDiv(v, 1<<12, 360*micro) & 0xFFF
 		return "OK " + s.phaseLocked()
+	case "HOLD":
+		v, ok := parseMicro(arg)
+		if !ok {
+			return "ERR bad number"
+		}
+		if v > simMaxHold*micro {
+			return "ERR hold out of range"
+		}
+		s.hold = time.Duration(v) * time.Microsecond
+		return "OK " + formatMicro(v)
 	case "WAVE":
 		w := WaveNamed(arg)
 		if w == WaveUnknown {

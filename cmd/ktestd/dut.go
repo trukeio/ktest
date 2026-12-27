@@ -41,7 +41,7 @@ import (
 // record, for a contract to be checked against before the recording starts.
 // The bus's own streams are left out: a contract reads decoded messages, never
 // raw frames (C4).
-func contractChannels(bus string, db *dbc.File, supplies supplyFlags, scopes scopeFlags, dmms dmmFlags, procs bool) (*channel.Table, error) {
+func contractChannels(bus string, db *dbc.File, supplies supplyFlags, scopes scopeFlags, dmms dmmFlags, gens genFlags, procs bool) (*channel.Table, error) {
 	t := channel.NewTable()
 	if err := declareDecoded(t, bus, db); err != nil {
 		return nil, err
@@ -62,6 +62,9 @@ func contractChannels(bus string, db *dbc.File, supplies supplyFlags, scopes sco
 	for _, m := range dmms {
 		t.Stream(dmmFuncSchema(m.name))
 		t.Stream(dmmMeasSchema(m.name))
+	}
+	for _, g := range gens {
+		t.Stream(genSchema(g.name))
 	}
 	t.Stream(panelSchema())
 	if procs {

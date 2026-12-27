@@ -347,6 +347,9 @@ type chanLimit struct {
 	// the rack: a full-depth readout is tens of megabytes and takes as long as
 	// it takes, and every acquisition behind it waits.
 	MsizMax *float64 `json:"msiz_max"`
+
+	// A signal generator's, in Hz.
+	FreqMax *float64 `json:"freq_max"`
 }
 
 // max is the limit on one quantity, nil for none.
@@ -358,6 +361,8 @@ func (c chanLimit) max(what string) *float64 {
 		return c.IMax
 	case "msiz":
 		return c.MsizMax
+	case "freq":
+		return c.FreqMax
 	}
 	return nil
 }

@@ -7,8 +7,9 @@ done by three unrelated tools:
 - **Bus work.** CAN and CAN FD monitoring, decoding, transmit and replay over
   SocketCAN. LIN, ISO-TP and J1939 are planned.
 - **Bench work.** Programmable supplies and oscilloscopes over SCPI, and the
-  FNIRSI TMP-610S multimeter and Cypress FX2 logic analyzer boards over USB.
-  Loads and function generators are planned.
+  FNIRSI TMP-610S multimeter, Cypress FX2 logic analyzer boards and an AD9834
+  signal generator (through a Raspberry Pi Pico 2) over USB.
+  Loads and other signal generators are planned.
 - **Recording.** Everything above goes onto one timeline, in one open format,
   [Logb](https://github.com/trukeio/logb).
 
@@ -62,6 +63,7 @@ The full design is in [doc/test-software-outline.md](doc/test-software-outline.m
 | `cmd/sublat` | Measures how late a DUT rack's monitor transitions reach a `/stream/sub` subscriber. |
 | `cmd/logbcheck` | Checks a recording against independent references, such as candump logs and simulator transcripts. It also checks every control decision against the declared limits. |
 | `cmd/psusim` | A simulated two-channel bench supply (Keysight SCPI dialect) with a resistive load on each channel. |
+| `cmd/gensim` | A simulated AD9834 signal generator on a pty, speaking the protocol of `firmware/ad9834`. |
 | `cmd/dmmsim` | A simulated FNIRSI TMP-610S multimeter on a pty, speaking its USB serial protocol, firmware quirks included. |
 | `cmd/lacap` | Captures 8 or 16 digital inputs with a Cypress FX2 (CY7C68013A) logic analyzer board, or a simulated one, and writes a VCD. `-decode` reads UART, LIN and CAN (classic and FD) from them. The board needs sigrok's firmware, from the `sigrok-firmware-fx2lafw` package. `ktestd -la` runs the same board in the rack. |
 | `cmd/scopesim` | A simulated oscilloscope (Siglent SDS1000X-E SCPI dialect). |
@@ -69,7 +71,7 @@ The full design is in [doc/test-software-outline.md](doc/test-software-outline.m
 | `cmd/vcanprobe` | Measures what a SocketCAN interface can actually do (timestamping, pacing, overflow). |
 
 The Go packages are `can/` (SocketCAN), `record/` (frames to Logb), `stream/`
-(fanning out a Logb stream to many consumers), `psu/`, `scope/`, `dmm/` and `la/`
+(fanning out a Logb stream to many consumers), `psu/`, `scope/`, `dmm/`, `gen/` and `la/`
 (instrument drivers and simulators), and `access/` and `panel/` (see below). The
 browser UI is in `web/`. It is written in TypeScript, and its built output in
 `web/dist/` is committed and embedded in `ktestd`.
@@ -135,6 +137,9 @@ hardware is needed:
   bench supply at `https://localhost:8443/`.
 - [examples/scope-bench](examples/scope-bench/README.md) drives a simulated
   oscilloscope at `https://localhost:8444/`.
+- [examples/gen-bench](examples/gen-bench/README.md) drives an AD9834 signal
+  generator through a Raspberry Pi Pico 2, or a simulated one, at
+  `https://localhost:8447/`.
 - [examples/dmm-bench](examples/dmm-bench/README.md) drives a FNIRSI TMP-610S
   multimeter on USB, or a simulated one, at `https://localhost:8445/`.
 - [examples/la-bench](examples/la-bench/README.md) drives a Cypress FX2 logic

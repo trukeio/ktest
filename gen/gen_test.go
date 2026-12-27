@@ -7,7 +7,7 @@ import "testing"
 func TestSimAnswersAsFirmware(t *testing.T) {
 	s := NewSim()
 	for _, c := range [][2]string{
-		{"*IDN?", "OK ktest,AD9834,75000000,1"},
+		{"*IDN?", "OK ktest,AD9834,75000000,2"},
 		{"STATE?", "OK FREQ 999.961048 PHASE 0.000000 WAVE SINE OUT OFF"},
 		{"FREQ 1000", "OK 999.961048"},
 		{"OUT ON", "OK ON"},
@@ -32,6 +32,9 @@ func TestSimAnswersAsFirmware(t *testing.T) {
 		{"FREQ", "ERR one argument expected"},
 		{"WAVE SQ", "ERR SINE or TRI expected"},
 		{"BOO", "ERR unknown command"},
+		{"HOLD 2.5", "OK 2.500000"},
+		{"HOLD 3600.1", "ERR hold out of range"},
+		{"HOLD 0", "OK 0.000000"},
 		{"OUT OFF", "OK OFF"},
 	} {
 		if got := s.answerLocked(c[0], false); got != c[1] {

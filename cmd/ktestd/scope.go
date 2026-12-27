@@ -1094,6 +1094,9 @@ func quantitiesOf(part string) []string {
 	if strings.HasSuffix(part, ".vert") {
 		return scopeQuantities["vert"]
 	}
+	if part == genPart {
+		return genQuantities
+	}
 	return []string{"v", "i", "out"} // a supply channel
 }
 
@@ -1103,7 +1106,7 @@ func quantitiesOf(part string) []string {
 var scopeChannel = regexp.MustCompile(`^[A-Za-z0-9_-]+\.ch[1-9][0-9]*$`)
 
 // isSwitch says whether a quantity is on or off rather than a number. A supply
-// channel's output and a scope channel's display are the two, and naming them
+// channel's output, a generator's, and a scope channel's display are, and naming them
 // beats inferring it: a setting that is not listed here takes a number, and is
 // refused a boolean until someone decides otherwise.
 func isSwitch(what string) bool { return what == "out" || what == "on" }

@@ -17,17 +17,20 @@
 #   PHASE <deg>      OK <degrees the chip was given>
 #   WAVE SINE|TRI    OK <wave>
 #   OUT ON|OFF       OK <state>
+#   HOLD <s>         OK <s>: switch the output off when no command has come for
+#                    this long; 0, as at power-up, is never
 #   STATE?           OK FREQ <Hz> PHASE <deg> WAVE <wave> OUT <state>
 #
 # The AD9834 cannot be read back: every answer is what was sent to it.
 # Ctrl-C switches the output off and leaves the MicroPython prompt.
 
+import select
 import sys
 import time
 
 from machine import Pin, SPI
 
-VERSION = "1"
+VERSION = "2"
 MCLK = 75_000_000  # Hz, as marked on the board's oscillator
 
 # Control register. PIN/SW (bit 9) stays 0, so the chip ignores its RESET,
@@ -41,6 +44,7 @@ FREQ0 = 0x4000
 PHASE0 = 0xC000
 
 MAX_LINE = 64
+MAX_HOLD = 3600  # s
 
 
 def parse_micro(text):
@@ -75,6 +79,8 @@ class AD9834:
         self.phase_word = 0
         self.triangle = False
         self.on = False
+        self.hold_us = 0
+        self.heard = time.ticks_ms()
         self.off()
         self.set_freq(1000 * 1000000)
         self.set_phase(0)
@@ -118,6 +124,20 @@ class AD9834:
         self.control(RESET | SLEEP12)
         self.on = False
 
+    def set_hold(self, us):
+        if us > MAX_HOLD * 1000000:
+            raise ValueError("hold out of range")
+        self.hold_us = us
+
+    def hear(self):
+        self.heard = time.ticks_ms()
+
+    def expire(self):
+        """Switches the output off when the computer has gone silent."""
+        if self.on and self.hold_us:
+            if time.ticks_diff(time.ticks_ms(), self.heard) * 1000 > self.hold_us:
+                self.off()
+
     def freq(self):
         return format_micro(divide(self.freq_word * MCLK * 1000000, 1 << 28))
 
@@ -145,7 +165,7 @@ def execute(gen, line):
             gen.wave(),
             gen.out(),
         )
-    if cmd not in ("FREQ", "PHASE", "WAVE", "OUT"):
+    if cmd not in ("FREQ", "PHASE", "WAVE", "OUT", "HOLD"):
         raise ValueError("unknown command")
     if len(args) != 1:
         raise ValueError("one argument expected")
@@ -156,6 +176,9 @@ def execute(gen, line):
     if cmd == "PHASE":
         gen.set_phase(parse_micro(arg))
         return gen.phase()
+    if cmd == "HOLD":
+        gen.set_hold(parse_micro(arg))
+        return format_micro(gen.hold_us)
     if cmd == "WAVE":
         if arg not in ("SINE", "TRI"):
             raise ValueError("SINE or TRI expected")
@@ -170,10 +193,13 @@ def execute(gen, line):
     return gen.out()
 
 
-def read_line():
+def read_line(gen, poller):
     """Reads up to CR or LF. Returns None for a line that is too long."""
     line = ""
     while True:
+        gen.expire()
+        if not poller.poll(50):
+            continue
         c = sys.stdin.read(1)
         if c in ("\r", "\n"):
             return line if len(line) <= MAX_LINE else None
@@ -183,9 +209,12 @@ def read_line():
 
 def main():
     gen = AD9834()
+    poller = select.poll()
+    poller.register(sys.stdin, select.POLLIN)
     try:
         while True:
-            line = read_line()
+            line = read_line(gen, poller)
+            gen.hear()
             if line is None:
                 print("ERR line too long")
             elif line.strip():
