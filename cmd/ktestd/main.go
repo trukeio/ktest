@@ -176,8 +176,8 @@
 //	curl ... -H 'Ktest-Lease: <token>' -X PUT -d '{"value":true}' http://ktest/channels/gen1.out.on.set
 //
 // <gen>.out holds what a client asked for beside what the generator reports: a
-// frequency in Hz, a phase in degrees, a waveform (1 sine, 2 triangle) and the
-// output. The chip cannot be read back, so the report is what was sent to it.
+// frequency in Hz, a phase in degrees, a waveform (1 sine, 2 triangle), the
+// output, and a square output beside a sine. The chip cannot be read back, so the report is what was sent to it.
 //
 // The output is switched off when the daemon connects, by a disarm and by the
 // stop, and when the daemon ends; the generator does it by itself when it has

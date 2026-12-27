@@ -7,8 +7,8 @@ import "testing"
 func TestSimAnswersAsFirmware(t *testing.T) {
 	s := NewSim()
 	for _, c := range [][2]string{
-		{"*IDN?", "OK ktest,AD9834,75000000,2"},
-		{"STATE?", "OK FREQ 999.961048 PHASE 0.000000 WAVE SINE OUT OFF"},
+		{"*IDN?", "OK ktest,AD9834,75000000,3"},
+		{"STATE?", "OK FREQ 999.961048 PHASE 0.000000 WAVE SINE SQUARE OFF OUT OFF"},
 		{"FREQ 1000", "OK 999.961048"},
 		{"OUT ON", "OK ON"},
 		{"FREQ 37500000", "OK 37500000.000000"},
@@ -19,7 +19,14 @@ func TestSimAnswersAsFirmware(t *testing.T) {
 		{"FREQ 1000000", "OK 999999.884516"},
 		{"wave tri", "OK TRI"},
 		{"PHASE 90", "OK 90.000000"},
-		{"STATE?", "OK FREQ 999999.884516 PHASE 90.000000 WAVE TRI OUT ON"},
+		{"STATE?", "OK FREQ 999999.884516 PHASE 90.000000 WAVE TRI SQUARE OFF OUT ON"},
+		{"SQUARE ON", "ERR no square output with a triangle"},
+		{"WAVE SINE", "OK SINE"},
+		{"SQUARE ON", "OK ON"},
+		{"WAVE TRI", "ERR no triangle with the square output on"},
+		{"STATE?", "OK FREQ 999999.884516 PHASE 90.000000 WAVE SINE SQUARE ON OUT ON"},
+		{"SQUARE OFF", "OK OFF"},
+		{"SQUARE 1", "ERR ON or OFF expected"},
 		{"PHASE 359.99", "OK 0.000000"},
 		{"PHASE 360", "ERR phase out of range"},
 		{"FREQ 0", "ERR frequency out of range"},
@@ -44,12 +51,13 @@ func TestSimAnswersAsFirmware(t *testing.T) {
 }
 
 func TestParseState(t *testing.T) {
-	st, err := ParseState("FREQ 999.961048 PHASE 90.000000 WAVE TRI OUT ON")
-	if err != nil || st != (State{999.961048, 90, Triangle, true}) {
+	st, err := ParseState("FREQ 999.961048 PHASE 90.000000 WAVE SINE SQUARE ON OUT OFF")
+	if err != nil || st != (State{999.961048, 90, Sine, true, false}) {
 		t.Errorf("%+v %v", st, err)
 	}
-	for _, s := range []string{"", "999.961048", "FREQ x PHASE 0 WAVE SINE OUT ON",
-		"FREQ 1 PHASE 0 WAVE SQ OUT ON", "FREQ 1 PHASE 0 WAVE SINE OUT MAYBE"} {
+	for _, s := range []string{"", "999.961048", "FREQ x PHASE 0 WAVE SINE SQUARE OFF OUT ON",
+		"FREQ 1 PHASE 0 WAVE SQ SQUARE OFF OUT ON", "FREQ 1 PHASE 0 WAVE SINE SQUARE OFF OUT MAYBE",
+		"FREQ 1 PHASE 0 WAVE SINE SQUARE MAYBE OUT ON", "FREQ 1 PHASE 0 WAVE SINE OUT ON"} {
 		if st, err := ParseState(s); err == nil {
 			t.Errorf("%q read as %+v", s, st)
 		}

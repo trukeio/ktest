@@ -13,7 +13,7 @@ import (
 
 const (
 	simMCLK    = 75_000_000
-	simVersion = "2"
+	simVersion = Firmware
 	simMaxLine = 64
 	simMaxHold = 3600 // s
 	micro      = 1_000_000
@@ -30,6 +30,7 @@ type Sim struct {
 	freqWord  uint64
 	phaseWord uint64
 	wave      Wave
+	square    bool
 	on        bool
 	hold      time.Duration
 	heard     time.Time
@@ -49,6 +50,7 @@ func (s *Sim) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.freqWord, s.phaseWord, s.wave, s.on = freqWord(1000*micro), 0, Sine, false
+	s.square = false
 	s.hold, s.heard = 0, time.Now()
 }
 
@@ -153,8 +155,9 @@ func (s *Sim) answerLocked(line string, long bool) string {
 		if cmd == "*IDN?" {
 			return fmt.Sprintf("OK %s%d,%s", idnPrefix, simMCLK, simVersion)
 		}
-		return fmt.Sprintf("OK FREQ %s PHASE %s WAVE %s OUT %s", s.freqLocked(), s.phaseLocked(), s.wave, onOff(s.on))
-	case "FREQ", "PHASE", "WAVE", "OUT", "HOLD":
+		return fmt.Sprintf("OK FREQ %s PHASE %s WAVE %s SQUARE %s OUT %s", s.freqLocked(), s.phaseLocked(), s.wave,
+			onOff(s.square), onOff(s.on))
+	case "FREQ", "PHASE", "WAVE", "SQUARE", "OUT", "HOLD":
 	default:
 		return "ERR unknown command"
 	}
@@ -198,11 +201,21 @@ func (s *Sim) answerLocked(line string, long bool) string {
 		if w == WaveUnknown {
 			return "ERR SINE or TRI expected"
 		}
+		if w == Triangle && s.square {
+			return "ERR no triangle with the square output on"
+		}
 		s.wave = w
 		return "OK " + arg
 	}
 	if arg != "ON" && arg != "OFF" {
 		return "ERR ON or OFF expected"
+	}
+	if cmd == "SQUARE" {
+		if arg == "ON" && s.wave == Triangle {
+			return "ERR no square output with a triangle"
+		}
+		s.square = arg == "ON"
+		return "OK " + arg
 	}
 	s.on = arg == "ON"
 	return "OK " + arg

@@ -1109,4 +1109,4 @@ var scopeChannel = regexp.MustCompile(`^[A-Za-z0-9_-]+\.ch[1-9][0-9]*$`)
 // channel's output, a generator's, and a scope channel's display are, and naming them
 // beats inferring it: a setting that is not listed here takes a number, and is
 // refused a boolean until someone decides otherwise.
-func isSwitch(what string) bool { return what == "out" || what == "on" }
+func isSwitch(what string) bool { return what == "out" || what == "on" || what == "square" }

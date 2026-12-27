@@ -93,6 +93,17 @@ func TestGenDriver(t *testing.T) {
 	}
 	nextGen(t, events, geState)
 
+	if r := <-d.ask("square", 1, 3); r.err != nil {
+		t.Error(r.err)
+	}
+	if e := nextGen(t, events, geState); !e.state.Square || !e.state.On {
+		t.Errorf("square: %+v", e)
+	}
+	if r := <-d.ask("wave", 2, 3); !errors.Is(r.err, errGenRefused) {
+		t.Errorf("a triangle with the square output: %v", r.err)
+	}
+	nextGen(t, events, geState)
+
 	// A write admitted before a stop and still waiting is not carried out, and
 	// one admitted after it is.
 	sim.Delay(100 * time.Millisecond)

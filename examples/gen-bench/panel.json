@@ -6,13 +6,14 @@
       "label": "Signal generator / AD9834",
       "widgets": [
         {"type": "setpoint", "channel": "gen1.out.freq.set", "label": "Frequency", "step": 10, "x": 0, "y": 0, "w": 4, "h": 2},
-        {"type": "setpoint", "channel": "gen1.out.phase.set", "label": "Phase", "step": 15, "x": 4, "y": 0, "w": 3, "h": 2},
+        {"type": "setpoint", "channel": "gen1.out.phase.set", "label": "Phase", "step": 15, "x": 4, "y": 0, "w": 2, "h": 2},
         {"type": "enum", "channel": "gen1.out.wave.set", "label": "Waveform", "options": [
-          {"value": 1, "label": "Sine"}, {"value": 2, "label": "Triangle"}], "x": 7, "y": 0, "w": 3, "h": 2},
-        {"type": "toggle", "channel": "gen1.out.on.set", "label": "Output", "x": 10, "y": 0, "w": 2, "h": 2},
+          {"value": 1, "label": "Sine"}, {"value": 2, "label": "Triangle"}], "x": 6, "y": 0, "w": 2, "h": 2},
+        {"type": "toggle", "channel": "gen1.out.on.set", "label": "Output", "x": 8, "y": 0, "w": 2, "h": 2},
+        {"type": "toggle", "channel": "gen1.out.square.set", "label": "Square output", "x": 10, "y": 0, "w": 2, "h": 2},
         {"type": "readout", "channel": "gen1.out.freq.applied", "label": "Frequency sent to the chip", "x": 0, "y": 2, "w": 4, "h": 2},
         {"type": "readout", "channel": "gen1.out.error", "label": "Refusal or fault", "x": 4, "y": 2, "w": 4, "h": 2},
-        {"type": "lamps", "channels": ["gen1.out.connected", "gen1.out.on.applied"], "x": 8, "y": 2, "w": 4, "h": 2}
+        {"type": "lamps", "channels": ["gen1.out.connected", "gen1.out.on.applied", "gen1.out.square.applied"], "x": 8, "y": 2, "w": 4, "h": 2}
       ]
     }
   ]

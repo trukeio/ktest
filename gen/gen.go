@@ -52,15 +52,17 @@ type State struct {
 	Freq  float64 // Hz, as rounded to the chip's 28-bit word
 	Phase float64 // degrees, as rounded to the chip's 12-bit word
 	Wave  Wave
-	On    bool
+	// Square is a square wave at SIGN BIT OUT as well, while On.
+	Square bool
+	On     bool
 }
 
 // ParseState reads what follows OK in a STATE? answer:
-// FREQ <Hz> PHASE <deg> WAVE <wave> OUT <state>.
+// FREQ <Hz> PHASE <deg> WAVE <wave> SQUARE <state> OUT <state>.
 func ParseState(s string) (State, error) {
 	bad := fmt.Errorf("gen: %q is not a state", s)
 	f := strings.Fields(s)
-	if len(f) != 8 || f[0] != "FREQ" || f[2] != "PHASE" || f[4] != "WAVE" || f[6] != "OUT" {
+	if len(f) != 10 || f[0] != "FREQ" || f[2] != "PHASE" || f[4] != "WAVE" || f[6] != "SQUARE" || f[8] != "OUT" {
 		return State{}, bad
 	}
 	var st State
@@ -71,12 +73,16 @@ func ParseState(s string) (State, error) {
 	if st.Phase, err = strconv.ParseFloat(f[3], 64); err != nil {
 		return State{}, bad
 	}
-	if st.Wave = WaveNamed(f[5]); st.Wave == WaveUnknown || (f[7] != "ON" && f[7] != "OFF") {
+	if st.Wave = WaveNamed(f[5]); st.Wave == WaveUnknown || (f[7] != "ON" && f[7] != "OFF") || (f[9] != "ON" && f[9] != "OFF") {
 		return State{}, bad
 	}
-	st.On = f[7] == "ON"
+	st.Square, st.On = f[7] == "ON", f[9] == "ON"
 	return st, nil
 }
+
+// Firmware is the version of firmware/ad9834 that this package speaks to in
+// full. With another, State and the newer settings may not be understood.
+const Firmware = "3"
 
 // Identity is the generator's *IDN? answer.
 type Identity struct {
@@ -278,7 +284,7 @@ func (g *Generator) setNumber(name string, v, step, period float64) (float64, er
 
 // SetHold has the generator switch its output off by itself when no command has
 // come for d, so that the output does not outlive the program that drives it.
-// 0 is never, as at power-up. Firmware before version 2 refuses it.
+// 0 is never, as at power-up.
 func (g *Generator) SetHold(d time.Duration) error {
 	_, err := g.setNumber("HOLD", d.Seconds(), 1e-6, 0)
 	return err
@@ -292,13 +298,15 @@ func (g *Generator) SetWave(w Wave) error {
 	return g.setWord("WAVE", w.String())
 }
 
+// SetSquare adds a square wave of the same frequency at SIGN BIT OUT, or takes
+// it away. It is there only while the output is on; without it the pin floats.
+// The generator refuses it together with a triangle.
+func (g *Generator) SetSquare(on bool) error { return g.setWord("SQUARE", onOff(on)) }
+
 // SetOutput switches the output on or off. Off powers the chip's DAC down; an
 // amplifier behind it may still hold an offset.
 func (g *Generator) SetOutput(on bool) error {
-	if on {
-		return g.setWord("OUT", "ON")
-	}
-	return g.setWord("OUT", "OFF")
+	return g.setWord("OUT", onOff(on))
 }
 
 func (g *Generator) setWord(name, word string) error {

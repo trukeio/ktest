@@ -886,6 +886,7 @@ $ $K -H "$L" -X PUT -d '{"value":6000}' http://ktest/channels/dmm1.func.range.se
 <tr><td><code>gen1.out.phase.set</code>, <code>.phase.applied</code></td><td>set</td><td>the phase in degrees, from 0 to below 360</td></tr>
 <tr><td><code>gen1.out.wave.set</code>, <code>.wave.applied</code></td><td>set</td><td>the waveform: 1 sine, 2 triangle</td></tr>
 <tr><td><code>gen1.out.on.set</code>, <code>.on.applied</code></td><td>set</td><td>the output, on or off</td></tr>
+<tr><td><code>gen1.out.square.set</code>, <code>.square.applied</code></td><td>set</td><td>a square wave of the same frequency at the chip's SIGN BIT OUT pin as well, while the output is on. It swings from 0 V to the chip's supply. Not with a triangle</td></tr>
 <tr><td><code>gen1.out.connected</code>, <code>.error</code></td><td></td><td>whether the generator is answering, and what it refused or why it stopped</td></tr>
 <tr><td><code>gen1.control</code></td><td></td><td>leases, arming, every write and refusal</td></tr>
 </tbody>
@@ -893,7 +894,7 @@ $ $K -H "$L" -X PUT -d '{"value":6000}' http://ktest/channels/dmm1.func.range.se
 <ul>
 <li><strong>Applied is not measured.</strong> The AD9834 cannot be read back. Applied is what the Pico says it sent to the chip; only an instrument on the output shows that a signal is there.</li>
 <li><strong>When the output goes off.</strong> At <strong>STOP</strong> and a disarm, when the daemon connects to the generator, and when the daemon ends. If the daemon dies or the USB link is lost, the generator switches the output off by itself after <code>-gen-hold</code>. A lease that is released or runs out only disarms: the output stays as it is, as a supply's does.</li>
-<li><strong>Off</strong> powers down the chip's output stage. An amplifier behind it may still leave a DC level, so measure that before connecting something that minds.</li>
+<li><strong>Off</strong> powers down the chip's output stage and lets the square output float: an input that needs a firm low needs a pull-down resistor. An amplifier behind it may still leave a DC level, so measure that before connecting something that minds.</li>
 <li><strong>Amplitude</strong> cannot be set.</li>
 </ul>
 <p>In the limits file, <code>freq_max</code> bounds the frequency in Hz: <code>"gen1.out": {"freq_max": 1000000}</code>.</p>

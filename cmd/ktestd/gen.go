@@ -95,7 +95,7 @@ func (f *genFlags) Set(v string) error {
 // genPart is the one part of a generator, and its quantities: gen1.out.freq.set.
 const genPart = "out"
 
-var genQuantities = []string{"freq", "phase", "wave", "on"}
+var genQuantities = []string{"freq", "phase", "wave", "on", "square"}
 
 type genCmd struct {
 	what  string
@@ -139,12 +139,10 @@ func (d *genDriver) connect() (*gen.Generator, gen.State, error) {
 	}
 	var st gen.State
 	if err = g.SetOutput(false); err == nil {
-		if err = g.SetHold(d.hold); err == nil {
+		if v := g.Identity().Version; v != gen.Firmware {
+			err = fmt.Errorf("firmware is version %s, not %s: install firmware/ad9834", v, gen.Firmware)
+		} else if err = g.SetHold(d.hold); err == nil {
 			st, err = g.State()
-		}
-		var refused *gen.Refused
-		if errors.As(err, &refused) {
-			err = fmt.Errorf("firmware %s is too old: install firmware/ad9834/main.py", g.Identity().Version)
 		}
 	}
 	if err != nil {
@@ -284,6 +282,8 @@ func (d *genDriver) exec(g *gen.Generator, cmd genCmd) error {
 		_, err = g.SetPhase(cmd.value)
 	case "wave":
 		err = g.SetWave(gen.Wave(cmd.value))
+	case "square":
+		err = g.SetSquare(cmd.value != 0)
 	case "on":
 		err = g.SetOutput(cmd.value != 0)
 	}
@@ -295,7 +295,7 @@ type genInst struct {
 	drv     *genDriver
 	out     *teeStream
 	set     gen.State
-	known   [4]bool // whether each of genQuantities has been set since the daemon started
+	known   [5]bool // whether each of genQuantities has been set since the daemon started
 	applied gen.State
 }
 
@@ -303,7 +303,8 @@ type genInst struct {
 // (connected bit 0, freq.known bit 1, phase.known bit 2, wave.known bit 3,
 // on.known bit 4, on.set bit 5, on.applied bit 6), wave.set 14, wave.applied
 // 15, freq.set 16–23, phase.set 24–31, freq.applied 32–39, phase.applied 40–47,
-// error 48–111.
+// error 48–111, flags 112 (square.known bit 0, square.set bit 1, square.applied
+// bit 2).
 const (
 	goSeq      = 8
 	goEvent    = 12
@@ -316,11 +317,12 @@ const (
 	goPhaseApp = 40
 	goErr      = 48
 	goErrLen   = 64
-	goBytes    = goErr + goErrLen
+	goSquare   = goErr + goErrLen
+	goBytes    = goSquare + 8
 
 	// Field indices the guards refer to; Schema puts the axis at 0.
 	goFieldConn  = 3
-	goFieldKnown = 4 // of freq; phase, wave and on follow
+	goFieldKnown = 4 // of freq; phase, wave, on and square follow
 )
 
 // genSchema is a generator's settings, <gen>.out, with what a client asked for
@@ -336,14 +338,17 @@ func genSchema(name string) *logb.Schema {
 		held(bit("phase.known", goFlags, 2, "phase.set has been set since the daemon started")),
 		held(bit("wave.known", goFlags, 3, "wave.set has been set since the daemon started")),
 		held(bit("on.known", goFlags, 4, "on.set has been set since the daemon started")),
+		held(bit("square.known", goSquare, 0, "square.set has been set since the daemon started")),
 		guard(held(f64("freq.set", goFreqSet, "Hz", "the frequency a client asked for")), goFieldKnown),
 		guard(held(f64("phase.set", goPhaseSet, "deg", "the phase a client asked for")), goFieldKnown+1),
 		guard(held(u8("wave.set", goWaveSet, "the waveform a client asked for: "+waves)), goFieldKnown+2),
 		guard(held(bit("on.set", goFlags, 5, "the output state a client asked for")), goFieldKnown+3),
+		guard(held(bit("square.set", goSquare, 1, "whether a client asked for the square output as well, which is there while the output is on")), goFieldKnown+4),
 		guard(held(f64("freq.applied", goFreqApp, "Hz", "the frequency sent to the chip, rounded to its steps")), goFieldConn),
 		guard(held(f64("phase.applied", goPhaseApp, "deg", "the phase sent to the chip, rounded to its steps")), goFieldConn),
 		guard(held(u8("wave.applied", goWaveApp, "the waveform sent to the chip: "+waves)), goFieldConn),
 		guard(held(bit("on.applied", goFlags, 6, "the output state sent to the chip")), goFieldConn),
+		guard(held(bit("square.applied", goSquare, 2, "whether the square output is selected; it is there while on.applied")), goFieldConn),
 		str("error", goErr, goErrLen, "what the generator refused, or why it stopped answering; empty for none"),
 	}, map[string]string{
 		"instrument": name,
@@ -374,6 +379,8 @@ func (l *loop) genSet(in *inst, r *request, t time.Time) reply {
 		g.set.Wave, g.known[2] = gen.Wave(r.value), true
 	case "on":
 		g.set.On, g.known[3] = r.value != 0, true
+	case "square":
+		g.set.Square, g.known[4] = r.value != 0, true
 	}
 	l.genOut(in, t, l.seq, evRequested, "")
 	g.drv.cmds <- genCmd{what: r.what, value: r.value, seq: l.seq, reply: r.reply}
@@ -446,6 +453,13 @@ func (l *loop) genOut(in *inst, t time.Time, seq uint32, why uint8, msg string) 
 			}
 		}
 		rec[goFlags] = fl
+		fl = 0
+		for b, on := range []bool{g.known[4], g.set.Square, g.applied.Square} {
+			if on {
+				fl |= 1 << b
+			}
+		}
+		rec[goSquare] = fl
 		rec[goWaveSet], rec[goWaveApp] = byte(g.set.Wave), byte(g.applied.Wave)
 		le.PutUint64(rec[goFreqSet:], math.Float64bits(g.set.Freq))
 		le.PutUint64(rec[goPhaseSet:], math.Float64bits(g.set.Phase))

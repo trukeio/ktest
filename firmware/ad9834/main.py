@@ -16,10 +16,13 @@
 #   FREQ <Hz>        OK <Hz the chip was given>
 #   PHASE <deg>      OK <degrees the chip was given>
 #   WAVE SINE|TRI    OK <wave>
+#   SQUARE ON|OFF    OK <state>: a square wave as well, of the same frequency,
+#                    at SIGN BIT OUT while the output is on; not with TRI
 #   OUT ON|OFF       OK <state>
 #   HOLD <s>         OK <s>: switch the output off when no command has come for
 #                    this long; 0, as at power-up, is never
-#   STATE?           OK FREQ <Hz> PHASE <deg> WAVE <wave> OUT <state>
+#   STATE?           OK FREQ <Hz> PHASE <deg> WAVE <wave>
+#                       SQUARE <state> OUT <state>
 #
 # The AD9834 cannot be read back: every answer is what was sent to it.
 # Ctrl-C switches the output off and leaves the MicroPython prompt.
@@ -30,7 +33,7 @@ import time
 
 from machine import Pin, SPI
 
-VERSION = "2"
+VERSION = "3"
 MCLK = 75_000_000  # Hz, as marked on the board's oscillator
 
 # Control register. PIN/SW (bit 9) stays 0, so the chip ignores its RESET,
@@ -38,6 +41,8 @@ MCLK = 75_000_000  # Hz, as marked on the board's oscillator
 B28 = 1 << 13  # a frequency is written as two consecutive words
 RESET = 1 << 8  # holds the DAC at midscale
 SLEEP12 = 1 << 6  # powers the DAC down
+OPBITEN = 1 << 5  # connects SIGN BIT OUT; without it the pin floats
+DIV2 = 1 << 3  # the square wave at the full frequency, not at half of it
 MODE = 1 << 1  # triangle instead of sine
 
 FREQ0 = 0x4000
@@ -78,6 +83,7 @@ class AD9834:
         self.freq_word = 0
         self.phase_word = 0
         self.triangle = False
+        self.square = False
         self.on = False
         self.hold_us = 0
         self.heard = time.ticks_ms()
@@ -92,6 +98,9 @@ class AD9834:
 
     def control(self, bits=0):
         self.write(B28 | (MODE if self.triangle else 0) | bits)
+
+    def run(self):
+        self.control(OPBITEN | DIV2 if self.square else 0)
 
     def set_freq(self, uhz):
         word = divide(uhz << 28, MCLK * 1000000)
@@ -109,14 +118,24 @@ class AD9834:
         self.phase_word = word
 
     def set_wave(self, triangle):
+        if triangle and self.square:
+            raise ValueError("no triangle with the square output on")
         self.triangle = triangle
-        self.control(0 if self.on else RESET | SLEEP12)
+        if self.on:
+            self.run()
+
+    def set_square(self, square):
+        if square and self.triangle:
+            raise ValueError("no square output with a triangle")
+        self.square = square
+        if self.on:
+            self.run()
 
     def start(self):
         if not self.on:
             self.control(RESET)  # wake the DAC before the waveform starts
             time.sleep_ms(1)
-            self.control()
+            self.run()
             self.on = True
 
     def off(self):
@@ -147,6 +166,9 @@ class AD9834:
     def wave(self):
         return "TRI" if self.triangle else "SINE"
 
+    def sq(self):
+        return "ON" if self.square else "OFF"
+
     def out(self):
         return "ON" if self.on else "OFF"
 
@@ -159,13 +181,14 @@ def execute(gen, line):
             raise ValueError("unexpected argument")
         if cmd == "*IDN?":
             return "ktest,AD9834,%d,%s" % (MCLK, VERSION)
-        return "FREQ %s PHASE %s WAVE %s OUT %s" % (
+        return "FREQ %s PHASE %s WAVE %s SQUARE %s OUT %s" % (
             gen.freq(),
             gen.phase(),
             gen.wave(),
+            gen.sq(),
             gen.out(),
         )
-    if cmd not in ("FREQ", "PHASE", "WAVE", "OUT", "HOLD"):
+    if cmd not in ("FREQ", "PHASE", "WAVE", "SQUARE", "OUT", "HOLD"):
         raise ValueError("unknown command")
     if len(args) != 1:
         raise ValueError("one argument expected")
@@ -186,6 +209,9 @@ def execute(gen, line):
         return gen.wave()
     if arg not in ("ON", "OFF"):
         raise ValueError("ON or OFF expected")
+    if cmd == "SQUARE":
+        gen.set_square(arg == "ON")
+        return gen.sq()
     if arg == "ON":
         gen.start()
     else:

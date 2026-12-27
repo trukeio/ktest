@@ -40,7 +40,7 @@ func open(t *testing.T, path string) *Generator {
 func TestSettings(t *testing.T) {
 	sim, path, _ := simOnPty(t)
 	g := open(t, path)
-	if g.Identity() != (Identity{75e6, "2"}) {
+	if g.Identity() != (Identity{75e6, Firmware}) {
 		t.Errorf("identity %+v", g.Identity())
 	}
 	exercise(t, g)
@@ -67,6 +67,19 @@ func exercise(t *testing.T, g *Generator) {
 	if deg, err := g.SetPhase(90); err != nil || deg != 90 {
 		t.Errorf("90°: %v %v", deg, err)
 	}
+	var refused *Refused
+	if err := g.SetSquare(true); err != nil {
+		t.Error(err)
+	}
+	if st, err := g.State(); err != nil || !st.Square {
+		t.Errorf("square: %+v %v", st, err)
+	}
+	if err := g.SetWave(Triangle); !errors.As(err, &refused) {
+		t.Errorf("a triangle with the square output: %v, want a refusal", err)
+	}
+	if err := g.SetSquare(false); err != nil {
+		t.Error(err)
+	}
 	if err := g.SetWave(Triangle); err != nil {
 		t.Error(err)
 	}
@@ -75,7 +88,6 @@ func exercise(t *testing.T, g *Generator) {
 		t.Errorf("state %+v %v", want, err)
 	}
 	// What the generator refuses, and what is not sent at all.
-	var refused *Refused
 	for _, hz := range []float64{0, 37500001, 1e12} {
 		if _, err := g.SetFreq(hz); !errors.As(err, &refused) {
 			t.Errorf("%g Hz: %v, want a refusal", hz, err)
@@ -205,7 +217,7 @@ func TestHardware(t *testing.T) {
 		t.Error(err)
 	}
 	st, err := g.State()
-	if err != nil || st != (State{999.961048, 0, Sine, false}) {
+	if err != nil || st != (State{999.961048, 0, Sine, false, false}) {
 		t.Errorf("left as %+v %v", st, err)
 	}
 }
