@@ -26,9 +26,8 @@ import (
 	"strings"
 	"syscall"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/trukeio/ktest/dmm"
+	"github.com/trukeio/ktest/internal/tty"
 )
 
 func main() {
@@ -37,14 +36,14 @@ func main() {
 	noise := flag.Float64("noise", 0.0005, "relative noise on every reading")
 	flag.Parse()
 
-	master, slave, err := openPty()
+	master, slave, err := tty.OpenPty()
 	if err != nil {
 		fatalf("pty: %v", err)
 	}
 	// The simulator keeps the slave open itself, so that the master never
 	// reads EIO between one client closing it and the next opening it.
 	defer slave.Close()
-	if err := dmm.MakeRaw(slave); err != nil {
+	if err := tty.MakeRaw(slave); err != nil {
 		fatalf("pty: %v", err)
 	}
 	if *link != "" {
@@ -107,39 +106,6 @@ func buttons(r io.Reader, sim *dmm.Sim) {
 			fmt.Fprintln(os.Stderr, `dmmsim: the buttons are "screen" and "resb"`)
 		}
 	}
-}
-
-// openPty opens a pseudo terminal's master and its slave.
-func openPty() (master, slave *os.File, err error) {
-	master, err = os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	var n uint32
-	rc, err := master.SyscallConn()
-	if err != nil {
-		master.Close()
-		return nil, nil, err
-	}
-	var ierr error
-	if err := rc.Control(func(fd uintptr) {
-		if ierr = unix.IoctlSetPointerInt(int(fd), unix.TIOCSPTLCK, 0); ierr != nil {
-			return
-		}
-		n, ierr = unix.IoctlGetUint32(int(fd), unix.TIOCGPTN)
-	}); err != nil {
-		ierr = err
-	}
-	if ierr != nil {
-		master.Close()
-		return nil, nil, ierr
-	}
-	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|unix.O_NOCTTY, 0)
-	if err != nil {
-		master.Close()
-		return nil, nil, err
-	}
-	return master, slave, nil
 }
 
 func fatalf(format string, a ...any) {
