@@ -76,6 +76,8 @@ export interface Group {
 
 export interface Panel {
   title?: string;
+  /** How the whole panel is drawn: plain, or as the front of an instrument rack (rack.css). */
+  style?: "rack";
   columns?: number;
   /** One grid, the older shape; a panel has this or groups, never both. */
   widgets?: WidgetSpec[];
@@ -161,6 +163,7 @@ export function columnsOfGroup(p: Panel, g: Group): number {
 export function normalize(p: Panel): Panel {
   const out: Panel = { groups: groupsOf(p).map((g) => ({ ...g, widgets: [...g.widgets] })) };
   if (p.title) out.title = p.title;
+  if (p.style) out.style = p.style;
   if (p.columns) out.columns = p.columns;
   return out;
 }
@@ -206,7 +209,7 @@ export function stepped(t: WidgetType): boolean {
 const SETTABLE = /^([^.]+)\.(.+)\.([^.]+)\.set$/;
 
 /** A quantity that is a switch rather than a number, and so a toggle's or a button's. */
-const SWITCHES = ["out", "on"];
+const SWITCHES = ["out", "on", "square"];
 
 /** A scope channel, which is what a scope widget draws: scope1.ch1. */
 const WAVEFORM = /^[^.]+\.ch[1-9][0-9]*$/;
@@ -367,6 +370,7 @@ export function problems(p: Panel): Problem[] {
 export function format(p: Panel): string {
   const parts: string[] = [];
   if (p.title) parts.push(`  "title": ${JSON.stringify(p.title)}`);
+  if (p.style) parts.push(`  "style": ${JSON.stringify(p.style)}`);
   if (p.columns && p.columns !== 12) parts.push(`  "columns": ${p.columns}`);
   const gs = groupsOf(p);
   if (gs.length === 1 && !gs[0].instrument && !gs[0].label && !gs[0].columns && !gs[0].style) {

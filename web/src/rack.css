@@ -1,0 +1,395 @@
+/* The rack style: a panel of "style": "rack" drawn as the front of an
+   instrument rack. The boxes are metal units screwed to a rail on each side,
+   what is measured is on dark screens, and what is set is on keys and knobs.
+
+   Everything here is under .rack-style, which app.ts puts on the body, so the
+   plain rack is untouched. It is a file of its own so that a program that
+   takes style.css for its own page, as krackd does, does not take this too. */
+
+.rack-style {
+  --rail: 34px;
+  /* What a screen is drawn in. */
+  --glass: #060b10;
+  --phosphor: #7fe8c8;
+  background: linear-gradient(#3b4048, #2b2f35) fixed;
+}
+
+/* The bars across the top. */
+.rack-style ktest-app > header {
+  background: #1e2a38;
+  border-color: #34465a;
+}
+.rack-style ktest-app > ktest-control {
+  background: #273647;
+  border-color: #1a1d21;
+}
+.rack-style ktest-app > header,
+.rack-style ktest-app > ktest-control {
+  --panel: #34465a;
+  --line: #4a5f77;
+  --text: #e6ebf2;
+  --dim: #a9b8c9;
+  --bad: #ff8a85;
+}
+.rack-style ktest-control .stop {
+  background: linear-gradient(#ea5b52, #b9261f);
+  border-color: #7d1611;
+  border-radius: 999px;
+  box-shadow: 0 2px 0 #6d120e, inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.rack-style ktest-control .stop:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+/* The cabinet: a dark well, and a rail of holes down each side of it. */
+.rack-style .workspace {
+  padding: 14px;
+  gap: 14px;
+}
+.rack-style .grid-host {
+  padding: 10px var(--rail);
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 17px 50%, #15181c 0 5px, #6b717a 5px 6px, transparent 7px) left top / var(--rail) 44px repeat-y,
+    radial-gradient(circle at 17px 50%, #15181c 0 5px, #6b717a 5px 6px, transparent 7px) right top / var(--rail) 44px repeat-y,
+    linear-gradient(
+      90deg,
+      #5c636c,
+      #8a919a 8px,
+      #5c636c var(--rail),
+      #1b1e22 var(--rail),
+      #1b1e22 calc(100% - var(--rail)),
+      #5c636c calc(100% - var(--rail)),
+      #8a919a calc(100% - 8px),
+      #5c636c
+    );
+  box-shadow: inset 0 0 0 1px #1a1d21, 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* A unit: its front, with an ear on each side that covers the rail. */
+.rack-style .rack-unit {
+  --panel: #f1f3f5;
+  --line: #b9bfc7;
+  --text: #1b232d;
+  --dim: #515b68;
+  --live: #1c8a4b;
+  --warn: #8f5200;
+  --bad: #bd2f2c;
+  --accent: #2f6fd0;
+  --track: #cdd2d9;
+  --brushed: linear-gradient(#eceef1, #cfd3d8);
+  position: relative;
+  color: var(--text);
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 3px),
+    var(--brushed);
+  border: 1px solid #8d949d;
+  border-radius: 3px;
+  box-shadow: 0 2px 0 #0e1013, inset 0 1px 0 #fff, inset 0 -1px 0 #9fa6ae;
+  margin-bottom: 8px;
+}
+.rack-style .rack-unit::before,
+.rack-style .rack-unit::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: calc(var(--rail) - 6px);
+  box-sizing: border-box;
+  border: 1px solid #5b626b;
+  /* A screw near the top and one near the bottom, each a head with a slot. */
+  background:
+    linear-gradient(35deg, transparent 46%, #23272c 46% 54%, transparent 54%) center 10px / 8px 8px no-repeat,
+    linear-gradient(-25deg, transparent 46%, #23272c 46% 54%, transparent 54%) center bottom 10px / 8px 8px no-repeat,
+    radial-gradient(circle, #e8ebee 0 4px, #8e959e 6px, #3c4249 6.5px 7.5px, transparent 8px) center 4px / 20px 20px no-repeat,
+    radial-gradient(circle, #e8ebee 0 4px, #8e959e 6px, #3c4249 6.5px 7.5px, transparent 8px) center bottom 4px / 20px 20px no-repeat,
+    linear-gradient(90deg, #b9bec5, #d9dce0 50%, #b4bac1);
+}
+.rack-style .rack-unit::before {
+  right: 100%;
+  border-radius: 3px 0 0 3px;
+}
+.rack-style .rack-unit::after {
+  left: 100%;
+  border-radius: 0 3px 3px 0;
+}
+
+/* The name across the top, and the grid under it. */
+.rack-style .rack-unit:not(.faceplate) {
+  padding: 8px 14px 12px;
+}
+.rack-style .rack-unit > .box-head {
+  padding: 0 4px 6px;
+}
+.rack-style .rack-unit > .vent {
+  display: none;
+}
+.rack-style .rack-unit > .box-head > .box-label {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+/* The unit's own light: green while it is armed. */
+.rack-style .rack-unit > .box-head > .box-state:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin: 0 7px 0 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #9aa3ad, #59616b);
+  box-shadow: 0 0 0 1.5px #3c4249;
+}
+.rack-style .rack-unit > .box-head.armed > .box-state::before {
+  background: radial-gradient(circle at 35% 30%, #d8ffe4, #27c165 60%);
+  box-shadow: 0 0 0 1.5px #3c4249, 0 0 8px #27c165;
+}
+.rack-style .rack-unit > .box-head > .badge,
+.rack-style .rack-unit > .box-head.armed > .badge {
+  background: #2b323b;
+  color: #e6ebf2;
+  border: none;
+  border-radius: 2px;
+}
+
+/* The widgets sit on the metal, each in a hairline groove.
+   :where keeps this weaker than the screens below. */
+.rack-style .rack-unit :where(.widget) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(70, 80, 92, 0.32);
+  border-radius: 4px;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.55);
+}
+.rack-style .rack-unit .widget .title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The screens: whatever shows a reading, a trace or a scale is behind glass. */
+.rack-style .rack-unit ktest-readout,
+.rack-style .rack-unit ktest-gauge,
+.rack-style .rack-unit ktest-plot,
+.rack-style .rack-unit ktest-scope,
+.rack-style .rack-unit ktest-tile,
+.rack-style .rack-unit ktest-ring,
+.rack-style .rack-unit ktest-dmm .lcd,
+.rack-style .rack-unit ktest-logic .scope {
+  --panel: #16202a;
+  --line: #2a3a47;
+  --text: #dbe7ee;
+  --dim: #93a7b5;
+  --live: #35c777;
+  --warn: #f2c94c;
+  --bad: #ff6f69;
+  --accent: #4fb3ff;
+  --track: #22303c;
+  color: var(--text);
+  background: linear-gradient(160deg, #111b24, var(--glass) 45%);
+  border: 3px solid #23282e;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px #8d949d, inset 0 0 14px rgba(0, 0, 0, 0.7);
+}
+.rack-style .rack-unit ktest-readout .value,
+.rack-style .rack-unit ktest-gauge .value,
+.rack-style .rack-unit ktest-tile .value,
+.rack-style .rack-unit ktest-dmm .reading:not(.over) {
+  color: var(--phosphor);
+}
+.rack-style .rack-unit ktest-readout.unresolved .value,
+.rack-style .rack-unit ktest-gauge.unresolved .value,
+.rack-style .rack-unit ktest-dmm.stale .reading {
+  color: var(--dim);
+}
+.rack-style .rack-unit ktest-readout .value,
+.rack-style .rack-unit ktest-gauge .value,
+.rack-style .rack-unit ktest-setpoint .value,
+.rack-style .rack-unit ktest-slider .value,
+.rack-style .rack-unit ktest-knob .value {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.rack-style .rack-unit ktest-logic .scope {
+  padding: 6px 8px;
+}
+.rack-style .rack-unit ktest-logic .trace {
+  background: none;
+}
+
+.rack-style .rack-unit .grid-stack :is(ktest-readout, ktest-gauge, ktest-plot, ktest-scope, ktest-tile, ktest-ring) {
+  padding: 4px 9px;
+}
+
+/* What an instrument holds, on a small display of its own above the control. */
+.rack-style .rack-unit ktest-setpoint .value,
+.rack-style .rack-unit ktest-slider .value,
+.rack-style .rack-unit ktest-knob .value {
+  flex: none;
+  margin: 3px 0;
+  padding: 1px 8px;
+  font-size: 19px;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--phosphor);
+  background: var(--glass);
+  border: 2px solid #23282e;
+  border-radius: 3px;
+}
+
+/* Keys: raised, and down while they are pressed or on. */
+.rack-style .rack-unit button {
+  color: #1b232d;
+  background: linear-gradient(#fdfdfe, #d9dde2);
+  border: 1px solid #8b929b;
+  border-radius: 4px;
+  box-shadow: 0 2px 0 #878e97, inset 0 1px 0 #fff;
+}
+.rack-style .rack-unit button:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #878e97;
+}
+.rack-style .rack-unit button.on {
+  color: #06331a;
+  background: linear-gradient(#b9f7cf, #5fdc8d);
+  border-color: #2f8f55;
+  box-shadow: 0 1px 0 #2f8f55, 0 0 9px rgba(53, 199, 119, 0.65);
+}
+.rack-style .rack-unit button.asked {
+  border-color: var(--warn);
+}
+.rack-style .rack-unit button:disabled {
+  opacity: 0.6;
+}
+.rack-style .rack-unit input:not([type="range"]),
+.rack-style .rack-unit select {
+  color: #1b232d;
+  background: #fff;
+  border: 1px solid #8b929b;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.rack-style .rack-unit select {
+  color-scheme: light;
+}
+.rack-style .rack-unit ktest-logic select.on {
+  border-color: var(--live);
+}
+.rack-style .rack-unit ktest-logic select.waits {
+  border-color: var(--warn);
+}
+
+/* A knob is a turned cap with a line on it, inside its scale. */
+.rack-style .rack-unit ktest-knob .cap {
+  display: inline;
+  fill: #c3c8ce;
+  stroke: #757c85;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 1.5px 1.5px rgba(0, 0, 0, 0.5));
+}
+.rack-style .rack-unit ktest-knob .hub {
+  r: 15px;
+  fill: #dfe2e6;
+  stroke: #f8f9fa;
+  stroke-width: 0.8;
+}
+.rack-style .rack-unit ktest-knob .needle {
+  stroke: #1b232d;
+  /* From the edge of the cap's face outwards, so it reads as a mark on it. */
+  stroke-dasharray: 0 14 8 99;
+  stroke-linecap: butt;
+}
+.rack-style .rack-unit ktest-knob .track,
+.rack-style .rack-unit ktest-knob .arc {
+  stroke-width: 3.5;
+}
+.rack-style .rack-unit ktest-knob .track {
+  stroke: #9aa1aa;
+}
+.rack-style .rack-unit ktest-knob.locked .dial {
+  opacity: 0.65;
+}
+
+/* A fader in its slot. */
+.rack-style .rack-unit ktest-slider .range {
+  appearance: none;
+  height: 22px;
+  background: linear-gradient(#23282e, #23282e) center / 100% 5px no-repeat;
+}
+.rack-style .rack-unit ktest-slider .range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  border: 1px solid #6d747d;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #eef0f2 42%, var(--live) 42% 58%, #c9ced4 58%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.rack-style .rack-unit ktest-slider .range::-moz-range-thumb {
+  width: 14px;
+  height: 20px;
+  border: 1px solid #6d747d;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #eef0f2 42%, var(--live) 42% 58%, #c9ced4 58%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.rack-style .rack-unit ktest-slider.pending {
+  --live: var(--warn);
+}
+.rack-style .rack-unit ktest-slider.differs {
+  --live: var(--bad);
+}
+
+/* Lights: a lens in a dark bezel. Hollow stays hollow, since it means unknown. */
+.rack-style .rack-unit ktest-lamp .lamp,
+.rack-style .rack-unit ktest-lamps .lamp {
+  border: 2px solid #3c4249;
+  background: radial-gradient(circle at 35% 30%, #7d8791, #3f464e);
+}
+.rack-style .rack-unit ktest-lamp.on .lamp,
+.rack-style .rack-unit ktest-lamps li.on .lamp {
+  background: radial-gradient(circle at 35% 30%, #d8ffe4, #27c165 60%);
+  box-shadow: 0 0 9px #27c165;
+}
+.rack-style .rack-unit ktest-lamp.unknown .lamp {
+  background: transparent;
+}
+.rack-style .rack-unit ktest-lamps li:not(.on, .off) .lamp {
+  background: transparent;
+}
+.rack-style .rack-unit ktest-lamps li.off .lamp {
+  background: radial-gradient(circle at 35% 30%, #ffd9d6, #d63a34 60%);
+}
+.rack-style .rack-unit ktest-lamps .lamp {
+  width: 11px;
+  height: 11px;
+}
+
+/* While it is edited, the picked widget keeps its mark over all of the above. */
+.rack-style .rack-unit .grid-stack-item.selected .widget {
+  border-color: #e0a91b;
+  box-shadow: 0 0 0 2px #e0a91b;
+}
+.rack-style.rack-style .editing .grid-stack {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.12) 1px, transparent 1px);
+}
+.rack-style ktest-editor {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+@media (max-width: 800px) {
+  .rack-style {
+    --rail: 18px;
+  }
+  .rack-style .workspace {
+    padding: 6px;
+  }
+  .rack-style .grid-host {
+    background: #1b1e22;
+  }
+  .rack-style .rack-unit:not(.faceplate) {
+    padding: 8px 6px 10px;
+  }
+}

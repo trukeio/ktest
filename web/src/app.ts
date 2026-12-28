@@ -30,6 +30,9 @@ export class AppElement extends LitElement implements EditorHost {
   declare error: string;
   declare editing: boolean;
 
+  /** This page has the stylesheet for a panel's style, so the editor offers the choice. */
+  readonly styles = true;
+
   private store?: Store;
   private control?: Control;
   private rack?: Rack;
@@ -113,6 +116,8 @@ export class AppElement extends LitElement implements EditorHost {
     const p = this.draft ?? this.held?.panel;
     const rack = this.rack!;
     rack.editing = this.draft !== undefined;
+    // On the body, since the style is the page's as well as the rack's (rack.css).
+    document.body.classList.toggle("rack-style", p?.style === "rack");
     if (p) {
       rack.build(p, this.selected);
       this.store!.subscribe(plottedOf(p));

@@ -94,6 +94,7 @@ export class Rack {
       box.className = "instrument";
       box.dataset.group = String(gi);
       if (g.instrument) box.dataset.instrument = g.instrument;
+      box.classList.toggle("rack-unit", p.style === "rack");
       const el = document.createElement("div");
       el.className = "grid-stack";
       if (g.style === "faceplate") {

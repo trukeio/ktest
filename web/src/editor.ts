@@ -28,6 +28,8 @@ import {
 
 /** What the editor asks of the page that holds it. */
 export interface EditorHost {
+  /** styles says the page can draw a panel's styles; one that cannot is not offered them. */
+  readonly styles?: boolean;
   /** changed says the draft changed, and which widget is picked now if that did too. */
   changed(select?: Pick | null): void;
   select(pick: Pick | null): void;
@@ -113,6 +115,22 @@ export class EditorElement extends LitElement {
             this.app.changed();
           }}
       /></label>
+      ${this.app.styles
+        ? html`<label
+            >Style
+            <select
+              name="style"
+              .value=${d.style ?? ""}
+              @change=${(e: Event) => {
+                d.style = (e.target as HTMLSelectElement).value === "rack" ? "rack" : undefined;
+                this.app.changed();
+              }}
+            >
+              <option value="" ?selected=${!d.style}>Plain</option>
+              <option value="rack" ?selected=${d.style === "rack"}>Instrument rack</option>
+            </select></label
+          >`
+        : nothing}
       <label
         >Columns
         <input

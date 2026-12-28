@@ -52,6 +52,25 @@ func TestFaceplate(t *testing.T) {
 	}
 }
 
+// TestStyle holds a panel's own style to the ones there are, whichever of the
+// two shapes the panel has.
+func TestStyle(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{`{"style": "rack", "widgets": []}`, ""},
+		{`{"style": "rack", "groups": [{"widgets": []}]}`, ""},
+		{`{"style": "", "widgets": []}`, ""},
+		{`{"style": "faceplate", "widgets": []}`, `no style "faceplate"`},
+	} {
+		err := Check([]byte(tc.raw), Rules{})
+		if tc.want == "" && err != nil {
+			t.Errorf("%s: %v", tc.raw, err)
+		}
+		if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: got %v, want an error naming %q", tc.raw, err, tc.want)
+		}
+	}
+}
+
 // TestMeter holds a dmm widget to its rule: one channel, a multimeter, and a
 // rack that has none refuses it.
 func TestMeter(t *testing.T) {

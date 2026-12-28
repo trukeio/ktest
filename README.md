@@ -25,6 +25,13 @@ Vector CANoe. It is MIT licensed, and it keeps your test data in an open format.
   <a href="doc/ktest2.png"><img src="doc/ktest2.png" width="49%" alt="The rack driving a supply and an oscilloscope: supply controls and a 1 kHz sine on the scope"></a>
 </p>
 
+The rack has two styles, plain and drawn as an actual instrument rack. Choose one under
+**Edit panel → Style**, or put `"style": "rack"` in the panel file.
+
+<p>
+  <a href="doc/ktest3.png"><img src="doc/ktest3.png" width="80%" alt="The instrument rack style: a bench supply as a metal unit between two rails, with screens, keys and knobs"></a>
+</p>
+
 ## How it works
 
 ```

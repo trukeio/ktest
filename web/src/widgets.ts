@@ -790,6 +790,7 @@ export class KnobElement extends LitElement implements Drawable {
       <svg class="dial" viewBox="-10 0 120 70" preserveAspectRatio="xMidYMid meet">
         <path class="track" d=${arc} />
         <path class="arc" d=${arc} stroke-dasharray="0 999" />
+        <circle class="cap" cx="50" cy="40" r="21" />
         <text class="tick" x="14" y="66" text-anchor="middle">${format(min)}</text>
         <text class="tick" x="86" y="66" text-anchor="middle">${format(max)}</text>
         <line class="marker" x1="50" y1="4" x2="50" y2="10" transform="rotate(-135 50 40)" />

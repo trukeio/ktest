@@ -40,6 +40,11 @@
 // and a few labelled values, and the group's grid beside it rather than under
 // it. That is a rack unit as a service rack draws one.
 //
+// The panel as a whole may be drawn as the front of an instrument rack,
+// "style": "rack": the boxes are metal units between two rails, with screens,
+// keys and knobs on them. It is the same panel either way, and nothing else in
+// it changes with the style.
+//
 // What a rack program knows that this package does not — which channels can
 // be written, and which are waveforms — it says in Rules. The rest is the
 // same for every rack: shape, types and placement.
@@ -60,6 +65,7 @@ import (
 // Panel is a panel file.
 type Panel struct {
 	Title   string   `json:"title,omitempty"`
+	Style   string   `json:"style,omitempty"` // "" or "rack": how the whole panel is drawn
 	Columns int      `json:"columns,omitempty"`
 	Widgets []Widget `json:"widgets,omitempty"`
 	Groups  []Group  `json:"groups,omitempty"`
@@ -177,6 +183,9 @@ func Check(raw []byte, rules Rules) error {
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return errors.New("something follows the panel's closing brace")
+	}
+	if p.Style != "" && p.Style != "rack" {
+		return fmt.Errorf(`no style %q; a panel is plain, or "rack"`, p.Style)
 	}
 	if p.Columns < 0 || p.Columns > 48 {
 		return fmt.Errorf("%d columns; a panel has 1 to 48, or 12 when unsaid", p.Columns)

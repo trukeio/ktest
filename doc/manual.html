@@ -1098,6 +1098,7 @@ rack.example.com {
 <thead><tr><th>Key</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>title</code></td><td>shown at the top of the rack</td></tr>
+<tr><td><code>style</code></td><td><code>"rack"</code> draws the panel as the front of an instrument rack: metal units between two rails, with screens, keys and knobs. Plain when unsaid. Nothing else in the panel changes with it.</td></tr>
 <tr><td><code>columns</code></td><td>the grid's width in cells, 1 to 48; 12 when unsaid</td></tr>
 <tr><td><code>groups</code></td><td>the boxes, drawn top to bottom in the order given</td></tr>
 <tr><td><code>widgets</code></td><td>instead of <code>groups</code>: one unnamed grid. A panel has one or the other.</td></tr>
@@ -1143,6 +1144,7 @@ $ ktestd -https :8443 -tokens tokens -panel rack.json -psu psu1=192.168.1.20:502
 <li>Press <strong>Edit panel</strong>. The widgets go on drawing live data while you edit.</li>
 <li><strong>Add</strong> puts a new widget below the rest of its box. Click it to choose its type, channel and label.</li>
 <li>Drag a widget to move it. Drag its lower right corner to resize it. ✕ removes it.</li>
+<li><strong>Style</strong> switches between the plain rack and one drawn as an instrument rack. It shows at once, and is saved with the panel.</li>
 <li><strong>Save</strong>. The panel is checked by the daemon exactly as the file is at start, written back to the <code>-panel</code> file with one widget to a line, and embedded in the recording again. Every other page showing the rack changes with it.</li>
 </ol>
 <p>If two people edit at once, the second save is refused and says why, because it was edited from a panel that is no longer in force. Reload and make the change again. A <code>view</code> name cannot save.</p>
