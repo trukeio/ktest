@@ -37,7 +37,7 @@ func main() {
 			"\tkinds are sine, square, ramp, step, noise and dc; keys are amp, freq, ofst, phase, noise and seed")
 	vdiv := flag.Float64("vdiv", 1, "volts a division each channel starts at")
 	on := flag.String("on", "1", "which channels are displayed at start, comma separated; two share the memory")
-	sign := flag.String("sign", "sub256", "how a code above 127 becomes negative: sub256 (guide PG01-E02D) or sub255 (PG01-E02C)")
+	sign := flag.String("sign", "sub256", "how a code above 127 becomes negative: sub256 (guide PG01-E02D, and an SDS1202X-E) or sub255 (PG01-E02C)")
 	trdelay := flag.Bool("trigger-delay", true, "subtract TRDL from the time axis, as an SDS1202X-E does and the guides do not say")
 	acquire := flag.Duration("acquire", 10*time.Millisecond, "how long an acquisition takes to complete after ARM")
 	interval := flag.Duration("interval", time.Millisecond, "how far apart Sequence segments are triggered")

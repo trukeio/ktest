@@ -152,7 +152,7 @@
 // Two readings of Siglent's programming guide change the numbers and are
 // settings rather than constants: -scope-sign, how a code above 127 becomes
 // negative, and -scope-trigger-delay, whether TRDL is subtracted from the time
-// axis, which is on because an SDS1202X-E was measured to need it. Both are
+// axis. Their defaults are what an SDS1202X-E was measured to do. Both are
 // written into the recording and into every acquisition. See package scope.
 //
 // -dmm drives a FNIRSI TMP-610S multimeter on its USB serial port, as many as
@@ -337,7 +337,8 @@ func main() {
 		genPoll   = flag.Duration("gen-poll", 500*time.Millisecond, "how often each signal generator is asked for its state")
 		genHold   = flag.Duration("gen-hold", 3*time.Second, "how long a signal generator hears nothing before it switches its output off by itself")
 		scopeSign = flag.String("scope-sign", "sub256", "how a scope code above 127 becomes negative: sub256 (Siglent guide "+
-			"PG01-E02D) or sub255 (PG01-E02C). The two differ by one code on every negative sample")
+			"PG01-E02D) or sub255 (PG01-E02C). The two differ by one code on every negative sample; "+
+			"an SDS1202X-E follows sub256")
 		scopeTrdl = flag.Bool("scope-trigger-delay", true, "subtract TRDL from a scope's time axis, as an SDS1202X-E does "+
 			"and the programming guides do not say")
 		contractPath = flag.String("contract", "", "a DUT contract, dut-interface.json: run its monitors live, as a DUT rack")

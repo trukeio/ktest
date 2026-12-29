@@ -17,7 +17,9 @@
 //     guide PG01-E02D subtracts 256; PG01-E02C and its Python example subtract
 //     255. FC is -4 under one and -3 under the other, a twenty-fifth of a
 //     division on every negative sample, and a reader that picks wrongly says
-//     nothing. The hardware settles it against a known voltage (§12, slice 3).
+//     nothing. The hardware subtracts 256: on an SDS1202X-E, firmware 1.3.26, a
+//     level stepped through zero uses FF as often as any other code and shows
+//     no step there. That is the daemon's default.
 //   - TrigDelay: whether the trigger delay TRDL? shifts the time axis. Both
 //     revisions and E02C's Python example leave it out; third-party readers add
 //     it. The hardware does neither: on an SDS1202X-E, firmware 1.3.26, the
@@ -137,8 +139,8 @@ const (
 	// document makes: it maps FF and 00 both to zero and reaches only -127, so
 	// one of the 256 codes an 8-bit converter can produce means the same as
 	// another and a stored volt cannot say which was sent. The simulator never
-	// emits FF under this rule. A real instrument that did would settle the
-	// question by itself.
+	// emits FF under this rule. An SDS1202X-E does, as often as any other code,
+	// which settles it for that instrument: the rule is SignSub256.
 	SignSub255
 )
 

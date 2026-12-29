@@ -1293,8 +1293,9 @@ opinion rather than the same answer arrived at cheaply.
      where the two revisions part: E02D subtracts 256, E02C and its Python
      example subtract 255 — `FC` is −4 in one and −3 in the other. A reader that
      picks wrongly is out by one code, a twenty-fifth of a division, on every
-     negative sample and never says so; the hardware settles it, against a
-     known voltage.
+     negative sample and never says so. The hardware subtracts 256: on an
+     SDS1202X-E, firmware 1.3.26, a level stepped through zero uses `FF` as
+     often as any other code and shows no step there.
    - **Time.** Sample *i* is at `−(tdiv × 14 / 2) + i / sara`: fourteen
      divisions across, `TDIV?` and `SARA?`. Both revisions and E02C's Python
      example leave the trigger delay out, and third-party readers add `TRDL?`.

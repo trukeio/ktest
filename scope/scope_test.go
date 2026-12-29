@@ -110,6 +110,52 @@ func TestSignRuleDiffersByOneCode(t *testing.T) {
 	}
 }
 
+// Measured on an SDS1202X-E, firmware 1.3.26, at 2 V/div: the codes a flat level
+// was read as while the channel's offset stepped it through zero, in per cent of
+// its samples. The level's mean follows the offset in a straight line under the
+// rule the instrument uses, and has a step of a code at zero under the other.
+func TestSignRuleMatchesTheInstrument(t *testing.T) {
+	const (
+		vdiv = 2.0
+		gain = 1.015 // codes read for each code of offset, on both sides of zero
+	)
+	sweep := []struct {
+		ofst  float64
+		codes map[byte]float64
+	}{
+		{-1.00, map[byte]float64{0xF3: 0.5, 0xF4: 32.6, 0xF5: 49.4, 0xF6: 17.3}},
+		{-0.52, map[byte]float64{0xFA: 26.6, 0xFB: 49.6, 0xFC: 23.3}},
+		{-0.36, map[byte]float64{0xFC: 25.3, 0xFD: 49.5, 0xFE: 24.7}},
+		{0.12, map[byte]float64{0x02: 24.1, 0x03: 52.1, 0x04: 23.2}},
+		{0.52, map[byte]float64{0x07: 29.2, 0x08: 50.4, 0x09: 20.0}},
+		{1.00, map[byte]float64{0x0D: 15.0, 0x0E: 62.2, 0x0F: 21.7, 0x10: 0.9}},
+	}
+	// step is how far apart the two sides of zero put the level at no offset.
+	step := func(r SignRule) float64 {
+		var below, above float64
+		for _, m := range sweep {
+			var sum, n float64
+			for c, share := range m.codes {
+				sum += float64(r.Signed(c)) * share
+				n += share
+			}
+			level := sum/n - gain*m.ofst*Codes/vdiv
+			if m.ofst < 0 {
+				below += level / 3
+			} else {
+				above += level / 3
+			}
+		}
+		return math.Abs(above - below)
+	}
+	if got := step(SignSub256); got > 0.25 {
+		t.Errorf("sub256: a step of %.2f codes at zero, want none", got)
+	}
+	if got := step(SignSub255); got < 0.75 {
+		t.Errorf("sub255: a step of %.2f codes at zero, want about one", got)
+	}
+}
+
 // Sample i is at -(tdiv x 14 / 2) + i/sara, and whether the trigger delay
 // shifts it is the dialect's other disputed reading.
 func TestTimeAxis(t *testing.T) {
