@@ -426,7 +426,7 @@ $ ./demo.sh
 <pre class="code"><code>$ bin/logbcheck -control -psu psu1=psu.log -scope scope1=scope.log demo.logb /dev/null</code></pre>
 <p><code>examples/supply-bench</code> and <code>examples/scope-bench</code> are the same with one instrument each, and show more of each one's widgets.</p>
 <p><code>examples/dmm-bench</code> is a multimeter: the FNIRSI TMP-610S if one is plugged in, and otherwise a simulated one.</p>
-<p><code>examples/gen-bench</code> is an AD9834 signal generator, if one is plugged in, and otherwise a simulated one.</p>
+<p><code>examples/gen-bench</code> is an AD9834 signal generator, if one is plugged in, and otherwise a simulated one. <code>examples/gen-scope-bench</code> adds an oscilloscope on its outputs, real if you give its address.</p>
 <p><code>examples/la-bench</code> is a logic analyzer: the board if one is plugged in, and otherwise a simulated one with a UART, a LIN bus and a CAN bus on its inputs (<a href="#logic-captures">§1.4</a>).</p>
 
 <h2 id="the-rack">1.4 The rack, in a browser</h2>

@@ -1,0 +1,1 @@
+{"min_period": "1ms", "channels": {"gen1.out": {"freq_max": 1000000}, "scope1.timebase": {"msiz_max": 700000}}}

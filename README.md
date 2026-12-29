@@ -147,6 +147,9 @@ hardware is needed:
 - [examples/gen-bench](examples/gen-bench/README.md) drives an AD9834 signal
   generator through a Raspberry Pi Pico 2, or a simulated one, at
   `https://localhost:8447/`.
+- [examples/gen-scope-bench](examples/gen-scope-bench/README.md) has that
+  generator and an oscilloscope on its outputs in one rack, each real or
+  simulated, at `https://localhost:8448/`.
 - [examples/dmm-bench](examples/dmm-bench/README.md) drives a FNIRSI TMP-610S
   multimeter on USB, or a simulated one, at `https://localhost:8445/`.
 - [examples/la-bench](examples/la-bench/README.md) drives a Cypress FX2 logic

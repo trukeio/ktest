@@ -217,6 +217,23 @@ func TestGeneratorProcedureLoads(t *testing.T) {
 	}
 }
 
+// TestGeneratorAndScopeProcedureLoads holds the combined bench's procedure to
+// its demo.
+func TestGeneratorAndScopeProcedureLoads(t *testing.T) {
+	table := channel.NewTable()
+	table.Stream(genSchema("gen1"))
+	table.Stream(acqSchema("scope1"))
+	d := &daemon{gens: map[string]bool{"gen1": true}, scopes: map[string]int{"scope1": 2}}
+	p := newProcs(d, "../../examples/gen-scope-bench/procedures", table)
+	s, err := procedure.Load(p.dir+"/sweep.robot", procedure.Env{Lib: p.lib, Channels: table})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.Tests(), ","); got != "Sweep" {
+		t.Errorf("tests %s", got)
+	}
+}
+
 // TestExampleProcedureLoads holds the supply bench's procedure to the daemon
 // the demo starts: its channels, its supply, its library.
 func TestExampleProcedureLoads(t *testing.T) {
