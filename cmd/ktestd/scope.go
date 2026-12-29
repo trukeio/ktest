@@ -318,6 +318,9 @@ func (s *scopeDriver) run(stop <-chan struct{}) {
 
 		case cmd := <-s.cmds:
 			do(cmd)
+			if cmd.what == "msiz" {
+				armed = false // setting the depth leaves the scope running
+			}
 
 		case <-tick.C:
 			if conn == nil {
@@ -331,12 +334,16 @@ func (s *scopeDriver) run(stop <-chan struct{}) {
 				armed = true
 				continue
 			}
-			inr, err := conn.Inr()
+			done, err := conn.Done()
+			if errors.Is(err, dso.ErrNotSingle) {
+				armed = false
+				continue
+			}
 			if err != nil {
 				drop(err)
 				continue
 			}
-			if inr&dso.InrAcquired == 0 {
+			if !done {
 				continue
 			}
 			armed = false
@@ -372,16 +379,24 @@ func (s *scopeDriver) readOut(conn *dso.Scope, run uint32, offer func(scopeEvent
 	// The scope's own account of when it triggered, read once for the
 	// acquisition. It is on the scope's clock, whose origin the guide does not
 	// say, so it is carried beside the daemon's stamp and never in place of it.
-	ft, ftErr := conn.FrameTime()
-	// Which frame the readout will return, asked rather than assumed: it is 1
+	// Which frame the readout will return, asked rather than assumed: it is 0
 	// outside Sequence mode, and someone at the front panel can make it another.
 	frame, frameErr := conn.Frame()
+	// Outside Sequence mode the scope has no frame time and does not answer when
+	// asked for one, which would hold this goroutine for the whole timeout.
+	var ft time.Duration
+	haveFT := false
+	if frameErr == nil && frame > 0 {
+		var err error
+		ft, err = conn.FrameTime()
+		haveFT = err == nil
+	}
 	for i, ch := range want {
 		a, err := conn.Read(ch, nil)
 		if err != nil {
 			return err
 		}
-		if ftErr == nil {
+		if haveFT {
 			a.FrameTime, a.HaveFrameTime = ft, true
 		}
 		if frameErr == nil {
@@ -687,7 +702,7 @@ func acqSchema(scope string) *logb.Schema {
 		f64("msiz", saMsiz, "", "the memory depth the scope reported"),
 		f64("step", saStep, "s", "the interval between samples, which is 1/sara"),
 		f64("first", saFirst, "s", "where sample 0 lies relative to this record's time, normally negative"),
-		u32("frame", saFrame, "the History frame this acquisition was read from; 1 outside Sequence mode"),
+		u32("frame", saFrame, "the History frame this acquisition was read from; 0 outside Sequence mode"),
 		guard(f64("frame_time", saFTime, "s",
 			"when the scope says it triggered, on the scope's own clock, whose origin is not documented. "+
 				"It is beside this record's own time and never in place of it (§11)"), saFieldFTimeKnown),

@@ -134,7 +134,8 @@ type SimChannel struct {
 //   - The disputed readings — the sign rule and the trigger delay — are
 //     settings, for the same reason.
 //   - It keeps Sequence mode and History with their frame times, since those
-//     are the scope's only account of when it triggered.
+//     are the scope's only account of when it triggered. Outside Sequence mode
+//     FRAM? is 0 and FTIM? is not answered, as on an SDS1202X-E.
 //
 // Transcript, if set, receives the simulator's own account of the run: every
 // command it was given, what it holds after each setting, and one line per
@@ -154,7 +155,7 @@ type Sim struct {
 	// exercised against a slow one before there is one.
 	TransferRate float64
 
-	// Acquire is how long an acquisition takes to complete after ARM, and
+	// Acquire is how long an acquisition takes to complete after it is armed, and
 	// Interval how far apart Sequence segments are triggered.
 	Acquire  time.Duration
 	Interval time.Duration
@@ -172,6 +173,7 @@ type Sim struct {
 	trdl    float64
 	msiz    float64
 	mode    string
+	forced  int // acquisitions an ARM forced
 	chdr    bool
 	sparse  int
 	seq     int // Sequence segments per arming; 0 is Sequence off
@@ -245,7 +247,7 @@ func (s *Sim) init() {
 		return
 	}
 	s.started = true
-	s.tdiv, s.mode, s.chdr, s.sparse, s.frame = 1e-3, "STOP", true, 1, 1
+	s.tdiv, s.mode, s.chdr, s.sparse, s.frame = 1e-3, "STOP", true, 1, 0
 	if s.Acquire <= 0 {
 		s.Acquire = 10 * time.Millisecond
 	}
@@ -479,7 +481,11 @@ func (s *Sim) instCmd(head, args string, query bool) ([]byte, bool) {
 			s.fail(1)
 			return nil, false
 		}
-		s.msiz = snap(v, s.depths())
+		// Ignored while stopped or armed for one acquisition, as an SDS1202X-E
+		// does, and without an error.
+		if s.mode != "STOP" && s.mode != "SINGLE" {
+			s.msiz = snap(v, s.depths())
+		}
 		s.note("hold MSIZ=%s", Points(s.msiz))
 	case "TRMD":
 		if query {
@@ -490,10 +496,18 @@ func (s *Sim) instCmd(head, args string, query bool) ([]byte, bool) {
 		case "AUTO", "NORM", "NORMAL", "SINGLE", "STOP":
 			s.mode = m
 			s.note("hold TRMD=%s", m)
+			if s.armed = false; m == "SINGLE" {
+				s.arm()
+			}
 		default:
 			s.fail(2)
 		}
 	case "ARM":
+		// On a scope already armed this forces a trigger, as an SDS1202X-E does.
+		if s.mode == "SINGLE" {
+			s.forced++
+		}
+		s.mode = "SINGLE"
 		s.arm()
 	case "STOP":
 		s.mode, s.armed = "STOP", false
@@ -537,8 +551,8 @@ func (s *Sim) instCmd(head, args string, query bool) ([]byte, bool) {
 		s.frame = n
 		s.note("hold FRAM=%d", n)
 	case "FTIM":
-		if len(s.frames) == 0 {
-			s.fail(3)
+		// Outside Sequence mode the instrument says nothing, not even an error.
+		if len(s.frames) == 0 || s.frame == 0 {
 			return nil, false
 		}
 		return s.answer("FTIM", FormatFrameTime(s.frames[s.frame-1].at)), true
@@ -567,7 +581,7 @@ func (s *Sim) instCmd(head, args string, query bool) ([]byte, bool) {
 func (s *Sim) arm() {
 	s.armed, s.armedAt = true, s.now()
 	s.frames = nil
-	s.frame = 1
+	s.frame = 0
 	s.note("hold ARM=%s", s.mode)
 }
 
@@ -575,6 +589,11 @@ func (s *Sim) arm() {
 // on its own happens here, at the moment someone asks it something, which keeps
 // the simulator deterministic under a test's own clock.
 func (s *Sim) ripen() {
+	// The samples are there, and the mode is STOP, some time after INR says that
+	// the acquisition is complete, as on an SDS1202X-E.
+	if s.mode == "SINGLE" && !s.armed && s.now().Sub(s.armedAt) >= 2*s.Acquire {
+		s.mode = "STOP"
+	}
 	if !s.armed || s.now().Sub(s.armedAt) < s.Acquire {
 		return
 	}
@@ -584,13 +603,10 @@ func (s *Sim) ripen() {
 	for i := 0; i < n; i++ {
 		s.frames = append(s.frames, simFrame{at: base + time.Duration(i)*s.Interval})
 	}
-	s.frame = 1
 	s.inr |= InrAcquired
 	if s.seq > 0 {
+		s.frame = 1
 		s.inr |= InrSegment
-	}
-	if s.mode == "SINGLE" {
-		s.mode = "STOP"
 	}
 }
 
@@ -653,6 +669,9 @@ func (s *Sim) points() int {
 func (s *Sim) waveform(ch int) []byte {
 	c := s.Channels[ch-1]
 	n := s.points() / s.sparse
+	if s.mode == "SINGLE" {
+		n = 0 // nothing to read yet
+	}
 	dt := 1 / s.sara()
 	first := -s.tdiv * Divisions / 2
 	if s.TrigDelay {
@@ -663,7 +682,7 @@ func (s *Sim) waveform(ch int) []byte {
 	// which acquisition it is looking at.
 	var frameAt time.Duration
 	if len(s.frames) > 0 {
-		frameAt = s.frames[s.frame-1].at
+		frameAt = s.frames[max(s.frame, 1)-1].at
 	}
 	rng := rand.New(rand.NewSource(c.Signal.Seed ^ int64(ch)<<32 ^ int64(frameAt)))
 	scale := Codes / c.VDiv
@@ -699,7 +718,7 @@ func (s *Sim) waveform(ch int) []byte {
 		Set:  Settings{TDiv: s.tdiv, Trdl: s.trdl, Sara: s.sara(), Msiz: s.msiz, Mode: s.mode},
 		Sign: s.Sign, TrigDelay: s.TrigDelay}
 	ftim := "none"
-	if len(s.frames) > 0 {
+	if s.frame > 0 {
 		ftim = strings.ReplaceAll(FormatFrameTime(frameAt), " ", "")
 	}
 	s.note("acq n=%d ch=%d points=%d sparse=%d vdiv=%s ofst=%s tdiv=%s sara=%s trdl=%s msiz=%s "+

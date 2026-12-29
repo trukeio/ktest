@@ -2,6 +2,7 @@ package scope
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"net"
 	"strings"
@@ -33,8 +34,8 @@ func oneChannel(sig Signal) *Sim {
 		Channels: []SimChannel{{Signal: sig, VDiv: 1, On: true}}}
 }
 
-// acquire runs one acquisition end to end, as the daemon does: arm, wait for
-// INR bit 0, read.
+// acquire runs one acquisition end to end, as the daemon does: arm, wait
+// until it is done, read.
 func acquire(t *testing.T, s *Scope, ch int) *Acquisition {
 	t.Helper()
 	if err := s.Single(); err != nil {
@@ -42,11 +43,11 @@ func acquire(t *testing.T, s *Scope, ch int) *Acquisition {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		v, err := s.Inr()
+		done, err := s.Done()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v&InrAcquired != 0 {
+		if done {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -303,6 +304,69 @@ func TestSequenceFramesAreStamped(t *testing.T) {
 	}
 }
 
+// Arming must not force a trigger, and nothing may be read before the scope has
+// stopped: an SDS1202X-E sets INR bit 0 earlier, with an empty block to read.
+func TestSingleWaitsForTheTrigger(t *testing.T) {
+	sim := oneChannel(Signal{Kind: "sine", Amp: 1, Freq: 333})
+	sim.Acquire = 20 * time.Millisecond
+	s := dial(t, sim, Config{})
+	for range 3 {
+		if a := acquire(t, s, 1); a.Len() == 0 {
+			t.Error("an acquisition was read before its samples were there")
+		}
+	}
+	sim.mu.Lock()
+	forced := sim.forced
+	sim.mu.Unlock()
+	if forced != 0 {
+		t.Errorf("%d triggers were forced", forced)
+	}
+
+	// Someone at the front panel sets it running: the driver must notice.
+	if err := s.Single(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(25 * time.Millisecond)
+	if _, err := s.Done(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.send(s.d.SetTrMode, "AUTO"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Done(); !errors.Is(err, ErrNotSingle) {
+		t.Errorf("set running: %v, want ErrNotSingle", err)
+	}
+}
+
+// Outside Sequence mode an SDS1202X-E says frame 0 and does not answer FTIM?.
+// The daemon goes by the first to leave the second unasked.
+func TestNoFrameTimeOutsideSequence(t *testing.T) {
+	s := dial(t, oneChannel(Signal{Kind: "sine", Amp: 1, Freq: 333}), Config{Timeout: 200 * time.Millisecond})
+	acquire(t, s, 1)
+	if n, err := s.Frame(); err != nil || n != 0 {
+		t.Errorf("frame %d, %v; want 0", n, err)
+	}
+	if d, err := s.FrameTime(); err == nil {
+		t.Errorf("a frame time of %v, want no answer", d)
+	}
+}
+
+// An SDS1202X-E ignores MSIZ after a single acquisition, so setting the depth
+// has to set the scope running.
+func TestDepthIsSetAfterASingleAcquisition(t *testing.T) {
+	s := dial(t, oneChannel(Signal{Kind: "sine", Amp: 1, Freq: 333}), Config{})
+	acquire(t, s, 1)
+	for _, want := range []float64{14e3, 1.4e6} {
+		if err := s.SetMsiz(want); err != nil {
+			t.Fatal(err)
+		}
+		if set, err := s.Settings(); err != nil || set.Msiz != want {
+			t.Errorf("the scope holds %g points, %v; want %g", set.Msiz, err, want)
+		}
+		acquire(t, s, 1)
+	}
+}
+
 // FTIM? is written with spaces inside it, which is the sort of thing a reader
 // written from an example rather than from the answer gets wrong.
 func TestFrameTimeRoundTrip(t *testing.T) {
@@ -359,6 +423,9 @@ func TestSimulatedSignalIsWhatWasAskedFor(t *testing.T) {
 	sim.Channels[0].VDiv = 1
 	s := dial(t, sim, Config{})
 	if err := s.SetTDiv(1e-3); err != nil { // 14 ms of a 100 Hz sine
+		t.Fatal(err)
+	}
+	if err := s.Sequence(1); err != nil { // for the frame time
 		t.Fatal(err)
 	}
 	a := acquire(t, s, 1)

@@ -73,7 +73,7 @@ type Dialect struct {
 	SetMsiz, QueryMsiz string
 
 	SetTrMode, QueryTrMode string
-	Arm, Stop              string
+	Stop                   string
 	QueryInr               string
 
 	SetWaveSparse string // WFSU SP,%[2]s: every nth point
@@ -111,7 +111,6 @@ var Siglent = Dialect{
 
 	SetTrMode:   "TRMD %s",
 	QueryTrMode: "TRMD?",
-	Arm:         "ARM",
 	Stop:        "STOP",
 	QueryInr:    "INR?",
 
@@ -305,6 +304,8 @@ type Scope struct {
 
 	sign      SignRule
 	trigDelay bool
+
+	acquired bool // INR bit 0 has been seen since Single
 }
 
 // Config is what a connection needs beyond the address: the dialect, and the
@@ -456,7 +457,16 @@ func (s *Scope) SetTrace(ch int, on bool) error {
 }
 func (s *Scope) SetTDiv(v float64) error { return s.send(s.d.SetTDiv, num(v)) }
 func (s *Scope) SetTrdl(v float64) error { return s.send(s.d.SetTrdl, num(v)) }
-func (s *Scope) SetMsiz(v float64) error { return s.send(s.d.SetMsiz, Points(v)) }
+
+// SetMsiz sets the memory depth. An SDS1202X-E ignores MSIZ while it is stopped
+// or armed for a single acquisition, so this sets the scope running first and
+// leaves it so: a caller that had armed it must arm it again.
+func (s *Scope) SetMsiz(v float64) error {
+	if err := s.send(s.d.SetTrMode, "AUTO"); err != nil {
+		return err
+	}
+	return s.send(s.d.SetMsiz, Points(v))
+}
 
 // Points spells a memory depth the way the scope's MSIZ takes it: 7K, 14M.
 func Points(v float64) string {
@@ -515,12 +525,50 @@ func (s *Scope) ChanSettings(ch int) (ChanSettings, error) {
 	return c, nil
 }
 
-// Single arms one acquisition: TRMD SINGLE, then ARM.
+// Single arms one acquisition, which Done then waits for.
+//
+// It is TRMD SINGLE alone. The guide follows it with ARM, but on an SDS1202X-E
+// TRMD SINGLE has armed the scope already, and an ARM after it forces a trigger:
+// the acquisition completes with no edge at the trigger position, even when the
+// signal never reaches the level.
 func (s *Scope) Single() error {
-	if err := s.send(s.d.SetTrMode, "SINGLE"); err != nil {
+	if _, err := s.Inr(); err != nil { // clears what an earlier one left
 		return err
 	}
-	return s.do(s.d.Arm)
+	s.acquired = false
+	return s.send(s.d.SetTrMode, "SINGLE")
+}
+
+// ErrNotSingle reports that the scope was taken out of single mode, at its front
+// panel or by a setting, before the acquisition was seen to complete.
+var ErrNotSingle = errors.New("scope: no longer in single mode")
+
+// Done says whether the acquisition Single armed is there to be read. INR bit 0
+// is not enough: an SDS1202X-E sets it some time before the samples can be read,
+// and hands over an empty block until it reports STOP.
+func (s *Scope) Done() (bool, error) {
+	if !s.acquired {
+		v, err := s.Inr()
+		if err != nil {
+			return false, err
+		}
+		s.acquired = v&InrAcquired != 0
+		if !s.acquired {
+			return false, nil
+		}
+	}
+	mode, err := s.ask(s.d.QueryTrMode)
+	if err != nil {
+		return false, err
+	}
+	// With headers on it is "TRMD STOP".
+	switch strings.TrimPrefix(strings.ToUpper(mode), "TRMD ") {
+	case "STOP":
+		return true, nil
+	case "SINGLE":
+		return false, nil
+	}
+	return false, ErrNotSingle
 }
 
 // Stop ends an acquisition in progress. Stopping a scope harms nothing, which
@@ -563,7 +611,7 @@ func (s *Scope) Sequence(n int) error {
 func (s *Scope) SelectFrame(n int) error { return s.send(s.d.SetFrame, strconv.Itoa(n)) }
 
 // Frame is the History frame the scope has selected, which is what a readout
-// returns. It is 1 outside Sequence mode, and asking rather than assuming is
+// returns. It is 0 outside Sequence mode, and asking rather than assuming is
 // what keeps an acquisition's record true when someone has been at the front
 // panel.
 func (s *Scope) Frame() (int, error) {
@@ -577,6 +625,9 @@ func (s *Scope) Frame() (int, error) {
 // FrameTime is the selected frame's acquire time on the scope's own clock,
 // which is not the daemon's and whose origin the guide does not say. It is
 // recorded beside a userspace stamp and never in place of one (§11).
+//
+// Ask only when Frame is not 0. Outside Sequence mode an SDS1202X-E does not
+// answer at all, and the wait is the connection's whole timeout.
 func (s *Scope) FrameTime() (time.Duration, error) {
 	resp, err := s.ask(s.d.QueryFrameTime)
 	if err != nil {

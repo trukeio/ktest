@@ -1303,7 +1303,11 @@ opinion rather than the same answer arrived at cheaply.
      delay is subtracted, `−(tdiv × 14 / 2) − trdl + i / sara`.
    - **Pacing.** `TRMD SINGLE` and `ARM` start an acquisition; `INR?` bit 0 says
      one has completed, bit 4 that a Sequence segment has, and bit 13 that the
-     trigger is ready, and reading it clears it. `MSIZ` picks the depth. The
+     trigger is ready, and reading it clears it. The SDS1202X-E differs, firmware
+     1.3.26: `TRMD SINGLE` arms it alone, and an `ARM` after that forces a
+     trigger; bit 0 comes before the samples can be read, which is when `TRMD?`
+     says `STOP`; and `MSIZ` is ignored while it is stopped or armed. `MSIZ`
+     picks the depth. The
      datasheet and the user manual give 14 Mpts with one channel on and 7 Mpts
      each with two; the guide's `MSIZ` entry words interleaving the other way
      round. The simulator follows the datasheet.
@@ -1311,7 +1315,8 @@ opinion rather than the same answer arrived at cheaply.
      trigger, up to 80 000 of them at up to 400 000 a second, and History then
      replays them; `FRAM` picks a frame and `FTIM?` gives its acquire time, to
      the microsecond, on the scope's clock — `FTIM 00: 05: 12. 650814`, with
-     the spaces. What that clock counts from is not said.
+     the spaces. What that clock counts from is not said. Outside Sequence mode
+     the SDS1202X-E answers 0 to `FRAM?` and nothing at all to `FTIM?`.
    - **Sparsing.** `WFSU SP,n` sends every *n*th point, and `NP` and `FP` a
      window of them.
 
@@ -1330,7 +1335,7 @@ opinion rather than the same answer arrived at cheaply.
    on the hardware, not guessed.
 
    `ktestd -scope scope1=host:5025` drives it from a goroutine of its own, as a
-   supply is driven: ARM, wait for INR bit 0, read each channel, record, again.
+   supply is driven: arm, wait until it has stopped, read each channel, record, again.
    Each channel is a stream, `scope1.ch1`, with `axis_mode` implicit uniform and
    one `run_id` per acquisition (§5.4), the trigger settings in the RUN frame's
    parameters, and a new segment whenever `axis_step` changes (§5.2). The
