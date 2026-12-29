@@ -151,8 +151,9 @@
 //
 // Two readings of Siglent's programming guide change the numbers and are
 // settings rather than constants: -scope-sign, how a code above 127 becomes
-// negative, and -scope-trigger-delay, whether TRDL shifts the time axis. Both
-// are written into the recording and into every acquisition. See package scope.
+// negative, and -scope-trigger-delay, whether TRDL is subtracted from the time
+// axis, which is on because an SDS1202X-E was measured to need it. Both are
+// written into the recording and into every acquisition. See package scope.
 //
 // -dmm drives a FNIRSI TMP-610S multimeter on its USB serial port, as many as
 // are named. Each is an instrument with its own lease and arming:
@@ -337,8 +338,8 @@ func main() {
 		genHold   = flag.Duration("gen-hold", 3*time.Second, "how long a signal generator hears nothing before it switches its output off by itself")
 		scopeSign = flag.String("scope-sign", "sub256", "how a scope code above 127 becomes negative: sub256 (Siglent guide "+
 			"PG01-E02D) or sub255 (PG01-E02C). The two differ by one code on every negative sample")
-		scopeTrdl = flag.Bool("scope-trigger-delay", false, "take TRDL into a scope's time axis, as third-party readers do "+
-			"and the programming guides do not")
+		scopeTrdl = flag.Bool("scope-trigger-delay", true, "subtract TRDL from a scope's time axis, as an SDS1202X-E does "+
+			"and the programming guides do not say")
 		contractPath = flag.String("contract", "", "a DUT contract, dut-interface.json: run its monitors live, as a DUT rack")
 		monWindow    = flag.Duration("mon-window", 2*time.Millisecond, "-contract: how long a record is held for "+
 			"earlier ones from other clocks to arrive; one later than this is a gap")

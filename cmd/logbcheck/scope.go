@@ -596,7 +596,7 @@ func compareScope(r *recording, inst string, tr *transcript, verbose bool) (int,
 		}
 		first := -want.tdiv * scopeDivisions / 2
 		if g.trdelay {
-			first += want.trdl
+			first -= want.trdl
 		}
 		if !near(g.first, first) {
 			report("%s: the recording puts sample 0 at %g s from the trigger; %g s/div over %d divisions is %g s",

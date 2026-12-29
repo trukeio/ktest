@@ -656,7 +656,7 @@ func (s *Sim) waveform(ch int) []byte {
 	dt := 1 / s.sara()
 	first := -s.tdiv * Divisions / 2
 	if s.TrigDelay {
-		first += s.trdl
+		first -= s.trdl
 	}
 	// The frame's trigger on the scope's own clock places the signal, so two
 	// frames of the same settings hold different samples and a test can tell

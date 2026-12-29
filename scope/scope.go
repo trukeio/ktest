@@ -20,9 +20,11 @@
 //     nothing. The hardware settles it against a known voltage (§12, slice 3).
 //   - TrigDelay: whether the trigger delay TRDL? shifts the time axis. Both
 //     revisions and E02C's Python example leave it out; third-party readers add
-//     it. The hardware settles this too.
+//     it. The hardware does neither: on an SDS1202X-E, firmware 1.3.26, the
+//     trigger sits at +TRDL from the middle of the record, so the delay is
+//     subtracted. That is what TrigDelay does, and the daemon's default.
 //
-// Neither is given a default that hides the question: Config carries both, the
+// Neither is assumed in silence: Config carries both, the
 // daemon records them per acquisition, and the simulator is told which reading
 // to take so that the hardware slice changes a setting rather than a design.
 //
@@ -245,11 +247,13 @@ func (a *Acquisition) Step() time.Duration {
 }
 
 // First is sample 0's position relative to the trigger: half the screen before
-// it, and the trigger delay too where the dialect's disputed reading says so.
+// it, less the trigger delay unless TrigDelay is off. A positive delay moves the
+// trigger later in the record, so sample 0 is that much further before it, as
+// measured on an SDS1202X-E.
 func (a *Acquisition) First() time.Duration {
 	t := -a.Set.TDiv * Divisions / 2
 	if a.TrigDelay {
-		t += a.Set.Trdl
+		t -= a.Set.Trdl
 	}
 	return time.Duration(math.Round(t * 1e9))
 }

@@ -673,7 +673,7 @@ func acqSchema(scope string) *logb.Schema {
 			"and did not get them, 3 the daemon was not there to take the acquisition, 4 the readout did not finish"),
 		u8("sign", saSign, "how a code above 127 was made negative: 0 subtract 256 (guide PG01-E02D), "+
 			"1 subtract 255 (PG01-E02C). The two differ by one code on every negative sample"),
-		bit("trigger_delay", saFlags, 0, "the trigger delay was taken into the time axis, which the guides do not do"),
+		bit("trigger_delay", saFlags, 0, "the trigger delay was subtracted from the time axis, which the guides do not say"),
 		bit("full_rate", saFlags, 1, "every sample went into this recording, not the envelope alone"),
 		bit("frame_time.known", saFlags, 2, "the scope reported a frame time for this acquisition"),
 		bit("exact", saFlags, 3, "the envelope is the samples themselves: there were no more of them than buckets"),

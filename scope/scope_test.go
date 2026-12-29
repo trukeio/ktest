@@ -121,8 +121,21 @@ func TestTimeAxis(t *testing.T) {
 		t.Errorf("step %v, want %v", got, want)
 	}
 	a.TrigDelay = true
-	if got, want := a.First(), -5*time.Millisecond; got != want {
+	if got, want := a.First(), -9*time.Millisecond; got != want {
 		t.Errorf("with the trigger delay: first sample at %v, want %v", got, want)
+	}
+
+	// Measured on an SDS1202X-E, firmware 1.3.26, triggered on a rising edge at
+	// 50 us/div and 500 MSa/s: the sample the edge is at, for each delay. It is
+	// at the trigger, give or take the threshold it was found with.
+	for _, m := range []struct {
+		trdl float64
+		edge int
+	}{{0, 175189}, {100e-6, 225199}, {-100e-6, 125192}, {200e-6, 275188}, {-200e-6, 75194}} {
+		a := &Acquisition{Set: Settings{TDiv: 50e-6, Sara: 5e8, Trdl: m.trdl}, TrigDelay: true}
+		if at := a.First() + time.Duration(m.edge)*a.Step(); at < 0 || at > time.Microsecond {
+			t.Errorf("TRDL %g: the trigger edge is at %v, want within 1us after 0", m.trdl, at)
+		}
 	}
 }
 

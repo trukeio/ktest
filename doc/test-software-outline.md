@@ -1297,8 +1297,9 @@ opinion rather than the same answer arrived at cheaply.
      known voltage.
    - **Time.** Sample *i* is at `−(tdiv × 14 / 2) + i / sara`: fourteen
      divisions across, `TDIV?` and `SARA?`. Both revisions and E02C's Python
-     example leave the trigger delay out, and third-party readers add `TRDL?`;
-     the hardware settles which.
+     example leave the trigger delay out, and third-party readers add `TRDL?`.
+     The hardware does neither: measured on an SDS1202X-E, firmware 1.3.26, the
+     delay is subtracted, `−(tdiv × 14 / 2) − trdl + i / sara`.
    - **Pacing.** `TRMD SINGLE` and `ARM` start an acquisition; `INR?` bit 0 says
      one has completed, bit 4 that a Sequence segment has, and bit 13 that the
      trigger is ready, and reading it clears it. `MSIZ` picks the depth. The
